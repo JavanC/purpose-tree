@@ -25,7 +25,7 @@ class Exit extends Error {
 function loadTreeLib() {
   const p = path.join(__dirname, '..', '..', 'purpose-tree', 'scripts', 'tree.cjs');
   if (!fs.existsSync(p)) {
-    throw new Exit(3, 'purpose-tree skill not found next to purpose-sync. Install it: npx skills add JavanC/Homunculus');
+    throw new Exit(3, 'purpose-tree skill not found next to purpose-sync. Install it: npx skills add JavanC/purpose-tree');
   }
   return { ...require(p), parseYaml: require(path.join(path.dirname(p), 'validate.cjs')).parseYaml };
 }

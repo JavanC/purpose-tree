@@ -125,7 +125,7 @@ test('stale: nodes unchanged for longer than --stale-days', () => {
 
 test('pathTokens keeps real paths and drops routes, commands, slugs, emails, versions, globs', () => {
   const { pathTokens } = require(SCRIPT);
-  const toks = pathTokens('scripts/a.js; /api/timer /end JavanC/Homunculus me@x.com v2.0.1 example.com src/*.js docs/ ~/other/x.md ~/proj/lib/y.ts core/p/{index,util}.js', 'proj');
+  const toks = pathTokens('scripts/a.js; /api/timer /end JavanC/purpose-tree me@x.com v2.0.1 example.com src/*.js docs/ ~/other/x.md ~/proj/lib/y.ts core/p/{index,util}.js', 'proj');
   assert.deepStrictEqual([...toks].sort(), ['core/p/index.js', 'core/p/util.js', 'docs/', 'lib/y.ts', 'scripts/a.js']);
 });
 
@@ -139,7 +139,7 @@ root:
     - id: news
       purpose: Know the news.
       realized_by:
-        - twitter.sh, scripts/real.js, /api/timer, JavanC/Homunculus, scripts/gone.js
+        - twitter.sh, scripts/real.js, /api/timer, JavanC/purpose-tree, scripts/gone.js
 `);
   r.sh('add', '.'); r.sh('commit', '-qm', 'init');
   const out = r.run();
@@ -525,4 +525,69 @@ test('acceptance 4: continuity over target fails the check, within target passes
   };
   assert.strictEqual(mk(5).status, 'failing');
   assert.strictEqual(mk(1).status, 'ok');
+});
+
+// JAV-406: a node measured only by a stock number (0 is healthy) cannot tell "all done"
+// from "never started"; flag it.
+const STOCK_TREE = `version: "3.0"
+root:
+  purpose: Root.
+  realized_by:
+    - id: stock_only
+      purpose: Lessons get written down.
+      metrics:
+        - name: /clear 前今日學到的行數
+          source: board.md 今日學到 段的行數
+          healthy: 0
+      realized_by:
+        - scripts/brief.js
+    - id: stock_and_flow
+      purpose: Lessons get written down every day.
+      metrics:
+        - name: 孤兒 worktree 數
+          source: orphan-check 輸出行數
+          healthy: 0
+        - name: 每天落地的教訓數
+          source: closeout learned 條數
+          healthy: ">0 on days the hook blocked 3 or more times"
+      realized_by:
+        - scripts/brief.js
+    - id: declared_flow
+      purpose: Backlog is cleared at a pace.
+      metrics:
+        - name: 待辦行數
+          kind: flow
+          source: board
+          healthy: 0
+      realized_by:
+        - scripts/brief.js
+    - id: ratio_only
+      purpose: Most rows are usable.
+      metrics:
+        - name: 可用列比例
+          source: eta-log
+          healthy: ≥ 80%
+      realized_by:
+        - scripts/brief.js
+    - id: range_not_zero
+      purpose: Range target.
+      metrics:
+        - name: 區間
+          source: x
+          healthy: 0.5–5
+      realized_by:
+        - scripts/brief.js
+    - id: no_metrics
+      purpose: Nothing measured yet.
+      realized_by:
+        - scripts/brief.js
+`;
+
+test('stock_only lists nodes whose metrics are all stock (0 is healthy), not nodes with a flow metric', () => {
+  const r = repo();
+  r.write('purpose-tree.yaml', STOCK_TREE); r.write('scripts/brief.js', '1');
+  r.sh('add', '.'); r.sh('commit', '-qm', 'init');
+  const out = r.run();
+  assert.deepStrictEqual(out.stock_only.map((x) => x.id), ['stock_only']);
+  assert.deepStrictEqual(out.stock_only[0].metrics, ['/clear 前今日學到的行數']);
 });

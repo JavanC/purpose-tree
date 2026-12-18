@@ -1,55 +1,19 @@
-# Contributing to Homunculus
+# Contributing to Purpose Tree
 
-Thanks for your interest in contributing! Here's how you can help.
+Thanks for your interest! The easiest ways to help:
 
-## Ways to Contribute
+- **Show how you use it.** Open a Discussion with the tree you built, what `purpose-sync` proposed, and what surprised you.
+- **Report a bug.** Say what you expected, what happened, how to reproduce it, and your Node and agent versions.
+- **Improve the docs.** Fix unclear wording, or translate.
 
-### Share Your Evolution
-The most valuable contribution: **show us what your system evolved into.** Open a Discussion in the "Show & Tell" category with:
-- How long you've been running Homunculus
-- What goals you defined
-- What the system generated (instincts, skills, agents)
-- Anything surprising
+## Code
 
-### Report Issues
-Found a bug? Open an issue with:
-- What you expected
-- What happened
-- Steps to reproduce
-- Your environment (OS, Node version, Claude Code version)
+1. Fork the repo and create a branch.
+2. Change a skill under `skills/`. Add or update its test in `skills/<skill>/tests/`.
+3. Run `node --test skills/*/tests/*.test.cjs`.
+4. Open a PR.
 
-### Improve Documentation
-- Fix typos or unclear explanations
-- Add examples from your experience
-- Translate to other languages
-
-### Contribute Code
-1. Fork the repo
-2. Create a feature branch
-3. Make your changes
-4. Test with `npx homunculus-code init` in a fresh directory
-5. Open a PR
-
-## Development
-
-```bash
-git clone https://github.com/JavanC/Homunculus.git
-cd Homunculus
-
-# Test the init wizard
-mkdir /tmp/test-project && cd /tmp/test-project
-node ~/Homunculus/bin/init.js
-
-# Test with --yes flag (non-interactive)
-node ~/Homunculus/bin/init.js --yes
-```
-
-## Code Style
-
-- Plain JavaScript (no TypeScript, no build step)
-- Node.js 18+ features OK
-- Shell scripts: `#!/usr/bin/env bash` + `set -euo pipefail`
-- Keep it simple — this is a seed, not a framework
+Skill scripts are `.cjs`, use only the Node.js standard library, and run inside the host project, which may be ESM.
 
 ## License
 

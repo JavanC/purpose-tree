@@ -1,20 +1,20 @@
-# Homunculus — Development Guide
+# Purpose Tree 🌳 — Development Guide
 
 ## Two repos
 
 - This checkout is the **private dev repo** (the maintainer's private repo, remote `origin`). Work and commit here.
-- The public repo (`JavanC/Homunculus`) is updated only by `scripts/release-public.sh`, which copies
-  allow-listed paths, runs the tests and a privacy scan, and commits in a separate checkout. Push it by hand
-  after reviewing the diff.
+- The public repo (`JavanC/purpose-tree`) is updated only by `scripts/release-public.sh`, which copies
+  everything in dev `HEAD` except the private paths, runs the tests and a privacy scan, and commits in a
+  separate checkout. Push it by hand after reviewing the diff.
 - Private-only paths (never published): `purpose-tree.yaml`, `docs/plans/`, `docs/purpose-tree-project.md`,
   `private/`, `scripts/release-public.sh`.
+- The old Homunculus CLI (npm `homunculus-code` v0.12.1) is frozen and no longer in this repo. Its last state is the
+  Git tag `legacy-cli-final`.
 
 ## Release Checklist
 
-### Skill changes (`skills/`) — the normal case
-
-Users install skills from the public repo (`npx skills add JavanC/Homunculus`), so a pushed public commit
-is the release. No version bump, no npm.
+Users install skills from the public repo (`npx skills add JavanC/purpose-tree`), so a pushed public commit
+is the release. The npm package `purpose-tree` carries the same `skills/` folder.
 
 1. **Code changes** — fix it here, never only in an installed copy of a skill: a reinstall overwrites the
    installed copy and drops the fix.
@@ -24,30 +24,19 @@ is the release. No version bump, no npm.
 4. **Review** the diff since the last release (Codex first, else a fresh-context Claude agent) and settle every finding.
 5. **git commit + push (dev)**, then `scripts/release-public.sh` (commits and tags `skills-YYYY-MM-DD`), review the
    diff, then run the two commands it prints: `git push --follow-tags` and `gh release create` (users watch Releases).
-6. **Reinstall globally** — `npx -y skills add JavanC/Homunculus -g -y`; if the global skills folder is
+6. **npm** — `npm pack --dry-run` lists only `skills/` plus package.json, README and LICENSE; bump `package.json`
+   version; `npm publish` from the public checkout. After the first publish of `purpose-tree`, run
+   `npm deprecate homunculus-code "Renamed to purpose-tree; see https://github.com/JavanC/purpose-tree"`.
+7. **Reinstall globally** — `npx -y skills add JavanC/purpose-tree -g -y`; if the global skills folder is
    version-controlled, commit it together with its `.skill-lock.json`.
-
-### Legacy npm CLI (`bin/`, `core/`, `commands/`, `templates/`) — frozen
-
-Only for a fix to existing CLI users. After steps 1–5 above: bump `package.json` (semver), `npm publish`
-from repo root, `gh release create vX.Y.Z` with release notes.
 
 ## Project Structure
 
 - `skills/` — purpose-tree, purpose-sync, purpose-review; each has `SKILL.md`, `scripts/*.cjs`, `tests/`
-- `bin/` — legacy CLI entry points (init, upgrade, night)
-- `core/` — legacy evolution scripts copied to user projects during init
-- `commands/` — legacy slash commands copied to `.claude/commands/` during init
-- `templates/` — legacy CLAUDE.md, architecture.yaml, rules templates for init
-- `docs/` — Long-form documentation
-- `examples/reference/` — Real-world reference implementation from the author's system
+- `docs/` — translated READMEs (`zh-TW`, `zh-CN`) and the private plans
 
 ## Key Design Decisions
 
-- **Zero dependencies** — Only Node.js stdlib + Claude CLI
+- **Zero dependencies** — Only Node.js stdlib
 - **Skill scripts are `.cjs`** — installed skills run inside host projects, some of which are ESM
-
-Legacy CLI only:
-- **File copy, not symlink** — init copies files so users can customize freely
-- **Manifest-based upgrade** — `.manifest.json` tracks SHA256 hashes for diff-aware upgrades
-- **Never touch user content** — upgrade never modifies CLAUDE.md, architecture.yaml, instincts, skills
+- **Skill names stay `purpose-tree`, `purpose-sync`, `purpose-review`** — no `pt-` prefix

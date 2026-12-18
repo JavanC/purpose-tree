@@ -9,18 +9,18 @@ body:
   - type: input
     id: version
     attributes:
-      label: Homunculus version
-      description: "Run `cat homunculus/.manifest.json | head -1` or check package.json"
-      placeholder: "e.g. 0.9.0"
+      label: Skills release
+      description: "The skills-YYYY-MM-DD tag you installed (see `.skill-lock.json` or the repo's Releases page)"
+      placeholder: "e.g. skills-2026-11-25"
     validations:
       required: true
   - type: input
     id: claude-code-version
     attributes:
-      label: Claude Code version
-      placeholder: "e.g. v2.1.85"
+      label: Agent and version
+      placeholder: "e.g. Claude Code v2.1.85"
     validations:
-      required: true
+      required: false
   - type: dropdown
     id: os
     attributes:
@@ -50,8 +50,8 @@ body:
       label: Steps to reproduce
       description: How can we reproduce this?
       placeholder: |
-        1. Run `npx homunculus-code init`
-        2. Run `/hm-night`
+        1. Run `npx skills add JavanC/purpose-tree`
+        2. Run `purpose-sync` (or `node validate.cjs purpose-tree.yaml`)
         3. See error...
   - type: textarea
     id: logs

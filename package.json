@@ -1,23 +1,22 @@
 {
-  "name": "homunculus-code",
-  "version": "0.12.1",
-  "description": "A self-evolving AI assistant that grows smarter every night",
-  "bin": {
-    "homunculus-code": "bin/cli.js"
-  },
+  "name": "purpose-tree",
+  "version": "0.1.0",
+  "description": "🌳 Purpose Tree: agent skills that keep a tree of why each part of your project exists, and keep it true.",
   "keywords": [
     "ai",
+    "agent-skills",
     "claude-code",
-    "self-evolving",
-    "ai-assistant",
-    "goal-tree",
-    "evolution"
+    "purpose-tree",
+    "skills"
+  ],
+  "files": [
+    "skills"
   ],
   "author": "Javan <https://github.com/JavanC>",
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/JavanC/Homunculus.git"
+    "url": "git+https://github.com/JavanC/purpose-tree.git"
   },
   "engines": {
     "node": ">=18"

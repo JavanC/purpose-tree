@@ -16,7 +16,7 @@ const { execFileSync, spawnSync } = require('child_process');
 
 const LIB = path.join(__dirname, '..', '..', 'purpose-tree', 'scripts');
 if (!fs.existsSync(path.join(LIB, 'tree.cjs'))) {
-  console.error('purpose-tree skill not found next to purpose-review. Install it: npx skills add JavanC/Homunculus');
+  console.error('purpose-tree skill not found next to purpose-review. Install it: npx skills add JavanC/purpose-tree');
   process.exit(3);
 }
 const { findTree, collectNodes, nodeHistory, pathTokens, resolve, featureAreas, mentions } = require(path.join(LIB, 'tree.cjs'));
@@ -71,6 +71,23 @@ function negativeRun(command, failsWhen) {
     fs.rmSync(tmp, { recursive: true, force: true });
   }
 }
+// A stock metric reads "how much is piled up right now" and is healthy at zero: 0 means both
+// "all done" and "never started". A flow metric counts what happened in a period or a ratio.
+// `kind: stock|flow` on the metric overrides the guess.
+function isStock(m) {
+  if (m.kind === 'flow') return false;
+  if (m.kind === 'stock') return true;
+  const s = String(m.healthy == null ? '' : m.healthy).trim();
+  return /^(=|==|≤|<=)?\s*0(?![\d.–—-])/.test(s) && !/[%/／每＞>]|\bper\b|率|比例/.test(s);
+}
+
+// Nodes with metrics, none of which is a flow metric.
+function stockOnly(nodes) {
+  return nodes
+    .filter((n) => Array.isArray(n.node.metrics) && n.node.metrics.length > 0 && n.node.metrics.every((m) => m && isStock(m)))
+    .map((n) => ({ id: n.id, metrics: n.node.metrics.map((m) => String(m.name)) }));
+}
+
 function checkFacts(id, hc, run) {
   if (hc.kind === 'manual') {
     const last = String(hc.last_run || '');
@@ -437,6 +454,7 @@ function main() {
     problems: errors,
     warnings,
     nodes_without_implementation: nodes.filter((n) => n.means === 0).map((n) => n.id),
+    stock_only: stockOnly(nodes),
     missing_paths: missing,
     coarse_implementations: coarse,
     spread,
