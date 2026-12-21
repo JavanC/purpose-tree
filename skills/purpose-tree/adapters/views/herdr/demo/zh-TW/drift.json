@@ -1,0 +1,41 @@
+{
+  "sources": {
+    "tasks": {
+      "state": "ok",
+      "updated": "2026-12-19T00:45:00Z",
+      "age_minutes": 15
+    },
+    "checks": {
+      "state": "none"
+    }
+  },
+  "nodes": [
+    {
+      "id": "root",
+      "parent": null,
+      "depth": 0,
+      "purpose": "電子報每週五寄出。",
+      "status": "active",
+      "health": null,
+      "stale_health": false,
+      "awaiting_since": null,
+      "own": 1,
+      "total": 1,
+      "stale_work": false,
+      "collapsed": false,
+      "tasks": [
+        {
+          "id": "DR-8",
+          "title": "核准節日特刊",
+          "state": "idle",
+          "due": "2026-12-19",
+          "url": "https://tracker.example.com/DR-8"
+        }
+      ]
+    }
+  ],
+  "unbound": [],
+  "draft_bound": [],
+  "hidden": 0,
+  "decisions": []
+}

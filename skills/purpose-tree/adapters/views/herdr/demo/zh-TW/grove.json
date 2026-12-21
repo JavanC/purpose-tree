@@ -1,0 +1,41 @@
+{
+  "sources": {
+    "tasks": {
+      "state": "ok",
+      "updated": "2026-12-19T00:45:00Z",
+      "age_minutes": 15
+    },
+    "checks": {
+      "state": "none"
+    }
+  },
+  "nodes": [
+    {
+      "id": "root",
+      "parent": null,
+      "depth": 0,
+      "purpose": "每月一號寄出發票。",
+      "status": "active",
+      "health": null,
+      "stale_health": false,
+      "awaiting_since": null,
+      "own": 1,
+      "total": 1,
+      "stale_work": false,
+      "collapsed": false,
+      "tasks": [
+        {
+          "id": "GR-11",
+          "title": "修正發票上的稅額",
+          "state": "idle",
+          "due": "2026-12-17",
+          "url": "https://tracker.example.com/GR-11"
+        }
+      ]
+    }
+  ],
+  "unbound": [],
+  "draft_bound": [],
+  "hidden": 0,
+  "decisions": []
+}

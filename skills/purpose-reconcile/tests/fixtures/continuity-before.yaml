@@ -1,0 +1,40 @@
+version: "3.0"
+root:
+  purpose: 小組把工作交給 agent 並確保做完。
+  realized_by:
+    - id: continuity
+      purpose: 換 session、換 agent，都不靠記憶就接得上。
+      confirmed:
+        by: "Ada"
+        on: 2026-11-19
+      status_note: 2026-11-19 review：state/last-cleanup.txt 從 11/14 起是空的（完整清理一次都沒記錄過）；notes.md「今日學到」當時累積 39 行。
+      health_check:
+        command: python3 bin/cleanup-age.py
+        fails_when: "echo 2000-01-01 x > state/last-cleanup.txt"
+        expected: exit 0（距上次完整清理 ≤ 2 天；讀真實 state/last-cleanup.txt，邏輯測試在 tests/test_cleanup_age.py）
+      metrics:
+        - name: 距離上次完整清理的天數
+          source: 今天日期減 state/last-cleanup.txt 最後一行的日期
+          healthy: ≤ 2 天
+        - name: /clear 前「今日學到」的行數
+          source: notes.md「## 今日學到」段內以 "- " 開頭的行數
+          healthy: 0
+      realized_by:
+        - notes.md
+        - notes-archive/
+        - bin/ctx-size.py (量 context，決定 /clear)
+        - bin/ctx-hook.py (每則進來的訊息量 context，超過門檻提醒)
+        - .claude/settings.json (UserPromptSubmit 註冊 ctx-hook，兩者一起才成立)
+        - bin/cleanup-age.py (距上次完整清理的天數，health_check 用)
+        - bin/daily-check.py (每天跑，超過 2 天就印一行)
+        - tests/test_cleanup_age.py
+        - tests/test_ctx_hook.py
+        - 開工清單 (CLAUDE.md §7)
+        - 輕收尾 (學到的事當場寫進 notes.md)
+        - 清理版 /end (收工或漏清理時跑，完成後追加一行到 state/last-cleanup.txt)
+      reviewed:
+        - kind: better_means
+          said: "清理天數接進每天跑的 daily-check，並補 fails_when 陰性對照"
+          answer: accepted
+          on: 2026-11-25
+          evidence: "D12 A"

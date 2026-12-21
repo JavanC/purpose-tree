@@ -1,0 +1,66 @@
+{
+  "sources": {
+    "tasks": {
+      "state": "ok",
+      "updated": "2026-12-19T00:45:00Z",
+      "age_minutes": 15
+    },
+    "checks": {
+      "state": "none"
+    }
+  },
+  "nodes": [
+    {
+      "id": "root",
+      "parent": null,
+      "depth": 0,
+      "purpose": "手機 App 兩秒內開啟。",
+      "status": "active",
+      "health": null,
+      "stale_health": false,
+      "awaiting_since": null,
+      "own": 2,
+      "total": 2,
+      "stale_work": false,
+      "collapsed": false,
+      "tasks": [
+        {
+          "id": "IS-7",
+          "title": "首頁延後載入",
+          "state": "active",
+          "due": null,
+          "url": "https://tracker.example.com/IS-7"
+        },
+        {
+          "id": "IS-9",
+          "title": "停止支援舊手機？",
+          "state": "waiting",
+          "due": "2026-12-22",
+          "url": "https://tracker.example.com/IS-9"
+        }
+      ]
+    }
+  ],
+  "unbound": [],
+  "draft_bound": [],
+  "hidden": 0,
+  "decisions": [
+    {
+      "id": "D-2",
+      "node": "root",
+      "task": "IS-9",
+      "asked": "2026-12-19",
+      "question": "停止支援五年以上的舊手機嗎？",
+      "options": [
+        {
+          "label": "現在停",
+          "cost": "約 3% 的使用者打不開 App"
+        },
+        {
+          "label": "再撐一年",
+          "cost": "舊手機上兩秒內開啟做不到"
+        }
+      ]
+    }
+  ]
+}

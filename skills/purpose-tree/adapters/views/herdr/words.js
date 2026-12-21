@@ -1,0 +1,56 @@
+// 介面文字：props.lang 選 "en" 或 "zh-TW"（預設 en）。W 是目前的那一份，main.js 在 init 時 setLang。
+const zh = {
+  loading: "讀取中…",
+  otherPlaceholder: "其他想法，Enter 送出",
+  staleFile: (p) => `${p}.json 讀不到或壞了，先顯示上一份；下次寫入後會自動恢復`,
+  brokenFile: (p, err) => `${p}.json：${err}；下次寫入後會自動恢復`,
+  gone: "這題已經不在了",
+  noAnswer: (p) => `${p} 沒有回應，請再按一次`,
+  readTimeout: "讀取逾時，收起再點一次可重試", noFile: "找不到這個檔案", unreadable: "讀不到這個檔案",
+  waitingReply: "等回覆…", firstLines: (n, total) => `…只顯示前 ${n} 行，共 ${total} 行`,
+  tabs: { work: "工作", personal: "個人" },
+  orphans: "沒掛到目的的卡",
+  paused: "暫停", planned: "計畫",
+  other: "其他…", details: "細節", sep: "：",
+  views: { tickets: { off: "折疊", on: "展開" }, far: { off: "近期", on: "全期" }, empty: { off: "分枝", on: "全樹" } },
+  review: { unlabeled: "未標目的", unknown_node: "節點不存在", new_purpose: "需要新目的", mismatch: "標籤與描述不一致" },
+  notInTree: (node) => `寫的目的 ${node} 不在樹上`,
+  mismatch: (node, line) => `標籤 ${node}，描述寫 ${line}（以標籤為準）`,
+  // 資料層（view-data.js）
+  noData: "目的樹資料還沒產生：用 view.cjs --json --all 寫進這個資料夾",
+  broken: "目的樹資料格式壞了",
+  notView: "目的樹資料格式不認得（要 view.cjs --json 的輸出）",
+  noNodes: "目的樹資料沒有節點",
+  oneRoot: "目的樹資料格式不認得（要剛好一個根）",
+  asked: (d) => `${d} 提問`, purposePath: (p) => `目的：${p}`,
+  recordAnswer: (cmd) => `記下答案：${cmd}`,
+};
+const en = {
+  loading: "Loading…",
+  otherPlaceholder: "Other thoughts, Enter to send",
+  staleFile: (p) => `${p}.json is missing or broken: showing the last good copy until it is written again`,
+  brokenFile: (p, err) => `${p}.json: ${err}; it recovers when the file is written again`,
+  gone: "This question is gone",
+  noAnswer: (p) => `${p} did not answer; press again`,
+  readTimeout: "Reading timed out: close and click again to retry", noFile: "File not found", unreadable: "Cannot read this file",
+  waitingReply: "Waiting for reply…", firstLines: (n, total) => `…first ${n} of ${total} lines`,
+  tabs: { work: "Work", personal: "Personal" },
+  orphans: "Cards not tied to a purpose",
+  paused: "Paused", planned: "Planned",
+  other: "Other…", details: "Details", sep: ": ",
+  // 跟認可的英文截圖同一組字（2026-12-19）
+  views: { tickets: { off: "Fold", on: "Open" }, far: { off: "Near", on: "All" }, empty: { off: "Lean", on: "Full" } },
+  review: { unlabeled: "No purpose", unknown_node: "Unknown node", new_purpose: "Needs new purpose", mismatch: "Label mismatch" },
+  notInTree: (node) => `names ${node}, which is not in the tree`,
+  mismatch: (node, line) => `label ${node}, text says ${line} (the label wins)`,
+  noData: "No data yet: write view.cjs --json --all output into this folder",
+  broken: "The data is not valid JSON",
+  notView: "Not a view json (view.cjs --json)",
+  noNodes: "The tree has no nodes",
+  oneRoot: "Not a view json: it needs exactly one root",
+  asked: (d) => `asked ${d}`, purposePath: (p) => `purpose: ${p}`,
+  recordAnswer: (cmd) => `Record the answer: ${cmd}`,
+};
+export const WORDS = { en, "zh-TW": zh };
+export const W = { ...en };
+export function setLang(lang) { Object.assign(W, WORDS[lang] ?? en); return W; }

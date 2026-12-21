@@ -1,0 +1,5 @@
+{
+  "//": "herdr mods are ES modules; this tells node --test the same, so the tests load logic.js without a warning.",
+  "type": "module",
+  "private": true
+}

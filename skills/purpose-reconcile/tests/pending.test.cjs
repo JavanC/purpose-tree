@@ -1,5 +1,5 @@
 'use strict';
-// Run: node --test skills/purpose-sync/tests/pending.test.cjs
+// Run: node --test skills/purpose-reconcile/tests/pending.test.cjs
 const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('fs');
@@ -51,7 +51,7 @@ test('pending: prints a numbered block and the pending summary line last', () =>
   assert.strictEqual(code, 0);
   const lines = out.trimEnd().split('\n');
   assert.strictEqual(lines[lines.length - 1], 'purpose-sync: pending proposed=2 gaps=1 reviews=1');
-  assert.strictEqual(lines[0], '```purpose-sync-pending');
+  assert.strictEqual(lines[0], '```purpose-reconcile-pending');
   assert.ok(lines.includes(`repo: ${path.basename(r.dir)}`));
   assert.ok(lines.includes('tree: purpose-tree.yaml'));
   assert.ok(lines.includes(`head: ${head}`));
@@ -94,7 +94,7 @@ test('pending: the file carries the proposals verbatim, plus where to put last_s
   const { parseYaml } = require(path.join(__dirname, '..', '..', 'purpose-tree', 'scripts', 'validate.cjs'));
   const doc = parseYaml(fs.readFileSync(path.join(r.dir, 'purpose-tree.pending.yaml'), 'utf8'));
   assert.deepStrictEqual(doc.items.map((i) => [i.kind, i.text]), ITEMS.items.map((i) => [i.kind, i.text]));
-  assert.strictEqual(doc.items[0].source, 'sync');
+  assert.strictEqual(doc.items[0].source, 'reconcile');
   assert.strictEqual(doc.head, head);
   assert.strictEqual(doc.last_synced_on_apply, head);
   assert.strictEqual(doc.tree, 'purpose-tree.yaml');

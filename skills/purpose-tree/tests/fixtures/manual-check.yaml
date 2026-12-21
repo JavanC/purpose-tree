@@ -13,5 +13,5 @@ root:
       realized_by: [x.js]
       health_check:
         kind: manual
-        owner: javan
+        owner: ada
         last_run: 2026-11-20

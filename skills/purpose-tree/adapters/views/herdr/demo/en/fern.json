@@ -1,0 +1,33 @@
+{
+  "sources": {
+    "tasks": {
+      "state": "ok",
+      "updated": "2026-12-19T00:45:00Z",
+      "age_minutes": 15
+    },
+    "checks": {
+      "state": "none"
+    }
+  },
+  "nodes": [
+    {
+      "id": "root",
+      "parent": null,
+      "depth": 0,
+      "purpose": "Garden sensors report soil moisture every hour.",
+      "status": "active",
+      "health": null,
+      "stale_health": false,
+      "awaiting_since": null,
+      "own": 0,
+      "total": 0,
+      "stale_work": false,
+      "collapsed": false,
+      "tasks": []
+    }
+  ],
+  "unbound": [],
+  "draft_bound": [],
+  "hidden": 0,
+  "decisions": []
+}

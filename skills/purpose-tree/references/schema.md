@@ -6,7 +6,7 @@ except these, which the skills read (the validator checks `sync_ignore`):
 
 | Key | Type | Meaning |
 |---|---|---|
-| `last_synced` | commit | Written by `purpose-sync`: changes up to this commit have been synced. |
+| `last_synced` | commit | Written by `purpose-reconcile`: changes up to this commit have been synced. |
 | `sync_ignore` | list of directories ending in `/` | Noise directories (generated data, drafts) that sync never looks at, relative to the repo root. Default `[data/, drafts/]`; `[]` turns it off. Do not list a directory a node realizes. |
 
 ## Node fields
@@ -79,7 +79,7 @@ A check a machine cannot run is written as a manual check. `review` reports `man
 ```yaml
 health_check:
   kind: manual
-  owner: Javan
+  owner: Ada
   last_run: 2026-11-20
   every_days: 14
 ```
@@ -100,7 +100,7 @@ Only write `health_check` for a purpose you want watched, so the cost of `fails_
 
 ```yaml
 confirmed:
-  by: Javan
+  by: Ada
   on: 2026-11-19
 ```
 
@@ -124,8 +124,12 @@ Replaces `# src:` comments. `kind` and `ref` are required.
 
 Written next to the tree when no human could be asked (`scripts/pending.cjs`); not part of
 the tree and not validated with it. Fields: `repo`, `tree`, `head`, optional
-`last_synced_on_apply`, and `items`, each `{n, source: sync|bootstrap|review, kind:
-proposal|gap|review|question|draft, node?, text}`. Delete the file once its answers are applied.
+`last_synced_on_apply`, and `items`, each `{n, source: reconcile|bootstrap|review|work (old files may say `sync`), kind:
+proposal|gap|review|question|draft, node?, slug?, parent?, text}`. A `source: work` draft needs
+`slug` (the id it would get) and `parent` (the node it would hang under); tasks bind to it as
+`draft:<slug>`. `n` is renumbered on every write, so it is not an id. Apply the answers, then
+`pending.cjs --clear`: it deletes the file, except that a `source: work` draft stays until its slug is named
+with `--resolve <slug>` (accepted into the tree, or rejected).
 
 ## `reviewed`: answered suggestions
 
@@ -134,7 +138,7 @@ suggestion is not raised again without new evidence. Block mappings only.
 
 | Field | Required | Meaning |
 |---|---|---|
-| `kind` | yes | `better_means`, `ticket`, `repeated_work`, `grow_children`, `split`, `merge`, or `stale` |
+| `kind` | yes | `better_means`, `ticket`, `repeated_work`, `grow_children`, `split`, `merge`, `stale`, or `delete` (recorded on the parent: the deleted node no longer exists to carry it) |
 | `said` | yes | One line: what was suggested. |
 | `answer` | yes | `declined` (rejected or unanswered), `kept` (confirmed, no change), or `accepted` |
 | `on` | yes | Date answered, `YYYY-MM-DD`. |

@@ -12,6 +12,8 @@ without losing sight of what it was for.
 - In the project, never in this skill: `purpose-tree.yaml` at the project root.
 - If it is missing, look for the legacy name `architecture.yaml`. Read and update whichever
   exists; do not rename it unless asked.
+- `node <this-skill>/scripts/locate.cjs` is the shared pre-check: exit 0 prints the tree path, exit 2 = no tree,
+  exit 4 = the tree cannot be parsed.
 - Create the file lazily: only when the human states the first (root) purpose.
 
 ## Purpose, metric, realization
@@ -42,7 +44,7 @@ root:
   status_note:   Current state, known gaps
   paused_reason: Required when paused or planned: why, and how to resume
   confirmed:                                 # a human's sign-off; no confirmed = draft
-    by: Javan
+    by: Ada
     on: 2026-11-19
   source:                                    # where a drafted purpose came from
     - kind: doc                              # doc | code | commit | ticket | conversation | other
@@ -98,7 +100,7 @@ with the work, and reports it:
 
 ```bash
 echo '{"items":[{"kind":"question","node":"billing","text":"..."}]}' \
-  | node <this-skill>/scripts/pending.cjs --source sync|bootstrap|review
+  | node <this-skill>/scripts/pending.cjs --source reconcile|bootstrap|review|work
 ```
 
 Any later session reads the file (plain YAML: `items[].text` is the question as asked),
@@ -126,6 +128,35 @@ Two kinds of node, two kinds of authority:
 - **No empty husks.** A `paused` or `planned` node must have a `paused_reason`.
 - **No orphans.** Every node except root sits under a parent purpose.
 
+## Replacing an implementation
+
+When a `realized_by` item is replaced (not just renamed), the purpose can lose a measurement
+without any check turning red: the old thing did several jobs, the new one does fewer, and the
+metrics that watched the dropped jobs vanish with it. Example: a team replaced its
+full `/end` with a light close-out. Its duties 教訓落地 and 交付物落地 had no metric
+afterwards; the only one left was a stock number ("lines left in 今日學到", healthy at 0), and
+0 means both "all landed" and "nothing was written". Every close-out looked healthy.
+
+Rule: list **each duty** of the old implementation, one per line, and map each to **one
+metric** of the new implementation. A duty with no metric is reported as **換實作後失去量測**
+(measurement lost after the replacement): propose a metric for it, or write down that the duty
+was dropped on purpose.
+
+- A duty is something that would be missed if it stopped, not a feature name. Read the old
+  implementation (`git show <base>:<path>`) to list them; do not guess from its title.
+- Name the duty in the words the metric's `name` uses. A metric that only sounds related
+  does not count.
+- Rename or reword only → same implementation, nothing to map.
+- `purpose-reconcile/scripts/replaced.cjs` does the comparison and prints `lost_measurement`.
+
+## Flow, not just stock
+
+A **stock** metric measures what is piled up now and is healthy at 0 (backlog lines, orphan
+worktrees). A **flow** metric measures what happened in a period (lessons landed per day, a
+ratio). A node whose metrics are all stock cannot tell "finished" from "never started": give
+it a flow metric. `purpose-review` lists these as `stock_only`. Mark a metric's type with
+`kind: stock|flow` when the guess from `healthy` is wrong.
+
 ## Validate
 
 ```bash
@@ -133,3 +164,33 @@ node <this-skill>/scripts/validate.cjs [path-to-tree]
 ```
 
 Exit 0 = valid; exit 1 prints each problem. Run it after every edit to the tree.
+
+## View
+
+Show the tree with the work under each purpose, so nobody has to open the YAML:
+
+```bash
+node <this-skill>/adapters/views/cli/view.cjs [--tasks FILE] [--checks FILE] [--node ID] [--depth N] [--all] [--json]
+```
+
+The cli view is one adapter; a view reads only the tree, the task snapshot and saved check results
+(`references/contract.md`). `purpose-work/scripts/snapshot.cjs` writes the task snapshot from the
+project's tracker.
+
+- Each node shows its task count (its whole subtree, also when `--depth` collapses it), its check
+  result, and `awaiting_check since <date>` when purpose-work marked it done. Each task shows
+  `active`, `waiting` (also: an open purpose-decide card) or `idle`, its due date and link.
+- `--tasks`: a task snapshot `{"updated": "<ISO time>", "tasks": [{"id", "title", "node", "state", "due", "url"}]}`
+  (`state` is active|waiting|idle|done), or a per-project purpose doc (schema 1) written by a tracker poller. Tasks bound in
+  `purpose-tree.work.yaml` show even without it.
+- `--checks`: a saved `purpose-review/scripts/review.cjs --run-checks` output. view never runs a check; a
+  command check that file does not have shows `not_run`. The file's age comes from its `generated_at` (review.cjs
+  writes it); a file without one counts as stale. A task recorded as `done` in `purpose-tree.work.yaml` is never
+  shown as open, whatever `--tasks` still says.
+- A tasks file older than 60 minutes or a checks file older than 7 days is marked `stale`, a file that does
+  not parse `broken`, on every count, task and result it feeds (`--tasks-max-age`, `--checks-max-age` change the limits).
+- Idle tasks with no due date are hidden and not counted; the last line says how many. `--all` shows them.
+- Tasks with no purpose, or one not in the tree, are listed apart (`not in the tree:`), never counted under a node.
+  Tasks bound to a drafted purpose (`draft:<slug>`, waiting for review) are bound: they are listed on their own
+  line (`bound to a draft purpose:`; `draft_bound` in `--json`), not as not in the tree.
+- No tree: exit 2, prints nothing. Tree unparseable: exit 4.

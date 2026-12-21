@@ -1,0 +1,9 @@
+{
+  "generated_at": "2026-12-01T09:00:00Z",
+  "health_checks": [
+    { "id": "search_works", "status": "ok" },
+    { "id": "reading_list", "status": "ok" },
+    { "id": "login_works", "status": "ok" },
+    { "id": "password_reset", "status": "failing" }
+  ]
+}

@@ -1,0 +1,7 @@
+{
+  "place": "none",
+  "title": "Purpose tree",
+  "palette": [
+    { "title": "Purpose tree", "command": "layout.select", "args": { "stack": "panel-body", "child": "purpose-tree" }, "words": "purposes tasks decisions" }
+  ]
+}

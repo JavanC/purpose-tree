@@ -1,0 +1,321 @@
+{
+  "sources": {
+    "tasks": {
+      "state": "ok",
+      "updated": "2026-12-19T00:45:00Z",
+      "age_minutes": 15
+    },
+    "checks": {
+      "state": "ok",
+      "generated_at": "2026-12-19T00:30:00Z",
+      "age_days": 0
+    }
+  },
+  "nodes": [
+    {
+      "id": "root",
+      "parent": null,
+      "depth": 0,
+      "purpose": "Guests book a stay and arrive to a room that is ready.",
+      "status": "active",
+      "health": null,
+      "stale_health": false,
+      "awaiting_since": null,
+      "own": 1,
+      "total": 11,
+      "stale_work": false,
+      "collapsed": false,
+      "tasks": [
+        {
+          "id": "CB-5",
+          "title": "Write the on-call guide",
+          "state": "idle",
+          "due": "2026-12-23",
+          "url": "https://tracker.example.com/CB-5"
+        }
+      ]
+    },
+    {
+      "id": "find_stay",
+      "parent": "root",
+      "depth": 1,
+      "purpose": "Guests find a room that fits their dates and budget.",
+      "status": "active",
+      "health": null,
+      "stale_health": false,
+      "awaiting_since": null,
+      "own": 0,
+      "total": 3,
+      "stale_work": false,
+      "collapsed": false,
+      "tasks": []
+    },
+    {
+      "id": "search_fast",
+      "parent": "find_stay",
+      "depth": 2,
+      "purpose": "Search answers in under a second.",
+      "status": "active",
+      "health": "ok",
+      "stale_health": false,
+      "awaiting_since": null,
+      "own": 1,
+      "total": 1,
+      "stale_work": false,
+      "collapsed": false,
+      "tasks": [
+        {
+          "id": "CB-12",
+          "title": "Cache availability by date range",
+          "state": "active",
+          "due": "2026-12-22",
+          "url": "https://tracker.example.com/CB-12"
+        }
+      ]
+    },
+    {
+      "id": "prices_right",
+      "parent": "find_stay",
+      "depth": 2,
+      "purpose": "The price shown is the price charged.",
+      "status": "active",
+      "health": "failing",
+      "stale_health": false,
+      "awaiting_since": null,
+      "own": 2,
+      "total": 2,
+      "stale_work": false,
+      "collapsed": false,
+      "tasks": [
+        {
+          "id": "CB-14",
+          "title": "Include the cleaning fee in search prices",
+          "state": "waiting",
+          "due": "2026-12-22",
+          "url": "https://tracker.example.com/CB-14"
+        },
+        {
+          "id": "CB-15",
+          "title": "Round prices per currency",
+          "state": "idle",
+          "due": "2026-12-21",
+          "url": "https://tracker.example.com/CB-15"
+        }
+      ]
+    },
+    {
+      "id": "book_stay",
+      "parent": "root",
+      "depth": 1,
+      "purpose": "A paid booking is never lost.",
+      "status": "active",
+      "health": null,
+      "stale_health": false,
+      "awaiting_since": null,
+      "own": 0,
+      "total": 3,
+      "stale_work": false,
+      "collapsed": false,
+      "tasks": []
+    },
+    {
+      "id": "pay_once",
+      "parent": "book_stay",
+      "depth": 2,
+      "purpose": "A guest is charged once per booking.",
+      "status": "active",
+      "health": null,
+      "stale_health": false,
+      "awaiting_since": null,
+      "own": 1,
+      "total": 2,
+      "stale_work": false,
+      "collapsed": false,
+      "tasks": [
+        {
+          "id": "CB-20",
+          "title": "Retry the payment webhook safely",
+          "state": "active",
+          "due": null,
+          "url": "https://tracker.example.com/CB-20"
+        }
+      ]
+    },
+    {
+      "id": "refunds_fast",
+      "parent": "pay_once",
+      "depth": 3,
+      "purpose": "A refund reaches the guest within five days.",
+      "status": "active",
+      "health": null,
+      "stale_health": false,
+      "awaiting_since": null,
+      "own": 1,
+      "total": 1,
+      "stale_work": false,
+      "collapsed": false,
+      "tasks": [
+        {
+          "id": "CB-21",
+          "title": "Refund the double charges from November",
+          "state": "idle",
+          "due": "2026-12-30",
+          "url": "https://tracker.example.com/CB-21"
+        }
+      ]
+    },
+    {
+      "id": "confirm_mail",
+      "parent": "book_stay",
+      "depth": 2,
+      "purpose": "The guest gets a confirmation within a minute.",
+      "status": "active",
+      "health": "manual_overdue",
+      "stale_health": false,
+      "awaiting_since": null,
+      "own": 1,
+      "total": 1,
+      "stale_work": false,
+      "collapsed": false,
+      "tasks": [
+        {
+          "id": "CB-22",
+          "title": "Send the confirmation in the guest's language",
+          "state": "idle",
+          "due": "2026-12-22",
+          "url": "https://tracker.example.com/CB-22"
+        }
+      ]
+    },
+    {
+      "id": "room_ready",
+      "parent": "root",
+      "depth": 1,
+      "purpose": "The room is ready when the guest arrives.",
+      "status": "active",
+      "health": null,
+      "stale_health": false,
+      "awaiting_since": null,
+      "own": 0,
+      "total": 3,
+      "stale_work": false,
+      "collapsed": false,
+      "tasks": []
+    },
+    {
+      "id": "cleaning_plan",
+      "parent": "room_ready",
+      "depth": 2,
+      "purpose": "Cleaning is planned around check-ins.",
+      "status": "active",
+      "health": null,
+      "stale_health": false,
+      "awaiting_since": null,
+      "own": 2,
+      "total": 2,
+      "stale_work": false,
+      "collapsed": false,
+      "tasks": [
+        {
+          "id": "CB-30",
+          "title": "Show tomorrow's check-ins to cleaners",
+          "state": "active",
+          "due": "2026-12-19",
+          "url": "https://tracker.example.com/CB-30"
+        },
+        {
+          "id": "CB-31",
+          "title": "Let cleaners mark a room done",
+          "state": "idle",
+          "due": null,
+          "url": "https://tracker.example.com/CB-31"
+        }
+      ]
+    },
+    {
+      "id": "keys_work",
+      "parent": "room_ready",
+      "depth": 2,
+      "purpose": "Door codes work on arrival day.",
+      "status": "planned",
+      "health": "planned",
+      "stale_health": false,
+      "awaiting_since": null,
+      "own": 1,
+      "total": 1,
+      "stale_work": false,
+      "collapsed": false,
+      "tasks": [
+        {
+          "id": "CB-33",
+          "title": "Compare three smart lock vendors",
+          "state": "idle",
+          "due": "2027-01-08",
+          "url": "https://tracker.example.com/CB-33"
+        }
+      ]
+    },
+    {
+      "id": "owners_paid",
+      "parent": "root",
+      "depth": 1,
+      "purpose": "Owners are paid on time.",
+      "status": "paused",
+      "health": "paused",
+      "stale_health": false,
+      "awaiting_since": null,
+      "own": 1,
+      "total": 1,
+      "stale_work": false,
+      "collapsed": false,
+      "tasks": [
+        {
+          "id": "CB-40",
+          "title": "Monthly payout report",
+          "state": "idle",
+          "due": null,
+          "url": "https://tracker.example.com/CB-40"
+        }
+      ]
+    }
+  ],
+  "unbound": [
+    {
+      "id": "CB-50",
+      "title": "Upgrade the build tool",
+      "state": "idle",
+      "due": "2026-12-22",
+      "url": "https://tracker.example.com/CB-50",
+      "node": null
+    },
+    {
+      "id": "CB-51",
+      "title": "Try a map on the search page",
+      "state": "idle",
+      "due": null,
+      "url": "https://tracker.example.com/CB-51",
+      "node": "map_view"
+    }
+  ],
+  "draft_bound": [],
+  "hidden": 0,
+  "decisions": [
+    {
+      "id": "D-1",
+      "node": "prices_right",
+      "task": "CB-14",
+      "asked": "2026-12-18",
+      "question": "Show the cleaning fee inside the nightly price?",
+      "options": [
+        {
+          "label": "Inside the nightly price",
+          "cost": "Search prices look higher than other sites"
+        },
+        {
+          "label": "A separate line at checkout",
+          "cost": "Guests see a bigger total at the last step"
+        }
+      ]
+    }
+  ]
+}

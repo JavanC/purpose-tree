@@ -1,0 +1,733 @@
+// 目的樹面板（右側 panel 的一頁）：讀資料夾裡每個專案的 view.cjs --json（<專案>.json），畫成縮排樹。資料層在 view-data.js。
+// 每個專案是一個 root，一次只展開一個。右上三個開關（每個專案各自記），文字顯示現在狀態：「折疊／展開」展開＝有票的目的自動列出票、折疊＝只列目的；之後每個節點仍可各自點開收合。
+// 「近期／全期」：近期＝只列近期票（逾期、N+2 個工作日內到期、進行中、待決策、今天完成），數字只算列出的票；「分枝／全樹」：分枝＝沒票的目的不列。
+// 圓點：實心底＋白字是子樹票數；外圈在轉＝有進行中；沒票的整列灰；planned 虛線圈。點圓點收合。
+// 點目的或票＝選擇它（同時一個）：根到它的路徑線變前景色、路徑上每個目的的說明展開、被選的那列加底色；點空白處取消。
+// 票尾的連結圖示才開 Linear（審查清單的票仍整列可點）。卡在某人決定的票標色。底部是需驗的三種票。
+// 不打 API；資料夾變動（watchFolder）自動重畫。格式：references/contract.md「The view json」。
+// layout 可傳 props.dir 換資料夾、props.lang 選 en／zh-TW。
+import { View, div, svg } from "gpui-kit";
+import { v_flex, h_flex, InputState, Input } from "gpui-base";
+import { theme, home, appHome, readTextFile, watchFolder, exec, props, spaces, shared, setShared, run } from "herdr";
+import { CARDS_KEY, REQUESTS_KEY, ACK_MS, pluginCards, pluginNotices, pluginErrors, addRequest, settlePending, maxSeen } from "./plugins.js";
+import { docFromView, todayFromViews, cardsFromView, answerHint, VIEW_SRC } from "./view-data.js";
+import { W, setLang } from "./words.js";
+import { parseDoc, dot, ticketDot, visibleRows, ticketLabel, groupCards, flaggedNodes, scopeDoc, parseViews, viewFor, migrateViews, viewLabel, viewState, ticketBucket, toggleNode, REVIEW_KINDS, suggestion, projectsFrom, pickProject, projectLabel, parseCollapsed, spaceColor, projectDotColor, projectNameTone, nodeTone, cardTitle, dedupeTicket, orderTickets, ticketSpinTone, TICKET_MARK, selectNode, selectTicket, pathMarks, shortDate, ticketTail, FLOW, flowFrames, cellFrames, cellsFor, ROW, LINE, CORNER_H, SEG_START, decideCard, switchStyle, tabTicketCount, statusColors, cardsVisible, parseOrder, applyOrder, reorder, dropLine, tabFlagged, decideTicket, autoPick, firstDecideTicket, firstPickTicket, pickInNode, clickPurpose, revealPath, buttonText, wrapUnits, OTHER, shortIds, dragNext, dropOn, parseSpaceMap, parseKept, detailsOpen, parseColorMap, projectFills } from "./logic.js";
+import { ymd, bucket, tabFor, parseTabs, projectInTab, isPersonalSource, parseToday, parseTabMap } from "./today.js";
+
+const DIR = "purpose-tree"; // 在 herdr 的 app 資料夾底下
+const CONFIG = "projects.json"; // 在資料夾裡：專案的 tab（指定分頁）與 space 欄位；跟樹資料一起重讀，沒有也行
+const COL = 22; // 每層樹線欄寬＝轉圈的直徑；子節點的轉角線對齊父節點圓點中心
+const DOT = 16; // ROW、LINE 在 logic.js（flow 的相位跟著列高算）
+// 樹線與所有圓點＝專案在 herdr spaces 的顏色（spaceColor，跟 Spaces 側欄同色；不再深一階，接受白字對比較低）；
+// 沒有對應 space 的專案用中性灰（12/14：中藍看起來像某個 space 的色，會被誤認）。不用 theme 的 accent：深色主題太淡，白字對比不到 3:1。
+const FILL = "#7a8190", FILL_PAUSED = "#6b7280";
+
+const ASK = OTHER; // 「其他…」：最後一個按鈕，開輸入框；送出的文字交給卡片的 plugin
+// 待你決定與進行中的顏色不在這裡定義：statusColors(t) 取主題 token（t.blocked／t.working），跟左下 agents 清單同來源
+const DOC_LINES = 300, DOC_LIMIT_MS = 12000;
+const one = (s) => (s ?? "").replace(/\s+/g, " ").trim();
+
+export default class PurposeTree extends View {
+  init(_p, cx) {
+    setLang(props()?.lang);
+    this.dir = (props()?.dir || `${appHome()}/${DIR}`).replace(/^~(?=\/)/, home());
+    this.projects = [];
+    this.docs = {}; // 專案 → { doc } 或 { err }，壞檔時 { doc: 上一份, stale }
+    this.loading = true;
+    this.sel = null;
+    // 測試用（跟 props.dir 一樣只給 layout）：props.select＝"目的 id" 或 "目的 id|票號"，啟動時就選好，截圖用
+    const pre = props()?.select;
+    if (typeof pre === "string" && pre) { const [node, ticket] = pre.split("|"); this.sel = ticket ? { node, ticket } : { node }; }
+    this.review = null;
+    const get = (k) => { try { return localStorage.getItem(k); } catch { return null; } };
+    this.open = get("project") ?? "";
+    this.tabs = parseTabs(get("tabs")); // 每個 space 各自記公司／個人
+    this.order = parseOrder(get("order")); // 每個分頁各自的專案順序（拖曳專案列改）
+    if (props()?.order) this.order = parseOrder(JSON.stringify(props().order)); // 截圖用：預設順序
+    this.drag = props()?.drag ? { ...props().drag, active: true } : null; // dragNext 的狀態 { from, over, y0, active }；props.drag 只給截圖
+    this.tabMap = {}; // purpose-projects.json 指定的分頁
+    this.spaceMap = {}; // purpose-projects.json 指定的 space（圓點、樹線顏色跟 Spaces 側欄同色）
+    this.config = props()?.config || `${this.dir}/${CONFIG}`;
+    this.today = { items: [] }; // 進行中／等人處理：load() 從各專案的 task state 算
+    this.viewCards = []; // 決策卡：load() 從各專案的 decisions[] 讀
+    this.asking = null; this.err = ""; this.hint = "";
+    this.pending = {}; // 按了、plugin 還沒看到的卡（藏起來，連按不會送兩次）：卡片 key → { plugin, seq, at }
+    this.input = InputState.new({ placeholder: W.otherPlaceholder });
+    this.input.on("submit", (_e, cx) => this.submitAsk(cx));
+    cx.spawn(async (cx) => { for (;;) { await new Promise((res) => cx.timer.after(60000, () => res())); cx.notify(); } }); // 跨午夜重判逾期
+    // 舊版只存 collapsed（沒有 hideEmpty）：它代表舊的「最小」，沿用會看到沒票的灰點，整份丟掉改套新的「最小」
+    this.collapsed = get("hideEmpty") == null ? {} : parseCollapsed(get("collapsed")); // 專案 → 收起的節點；沒記錄的專案第一次打開時套精簡
+    this.hideEmpty = parseCollapsed(get("hideEmpty")); // 專案 → 只列有票子節點的節點
+    this.tkOpen = parseCollapsed(get("tkOpen")); // 專案 → 不用選中也列出票的目的（「展開」開關）
+    this.colorKept = parseKept(get("colors")); // 沒有同名 space 的專案分到的顏色（fallbackColors），存著讓同名永遠同色
+    this.views = migrateViews(parseViews(get("views"), this.tkOpen), this.collapsed, this.hideEmpty, this.tkOpen); // 專案 → { tickets, far, empty } 三個開關；舊記錄啟動時遷移一次
+    cx.spawn(async (cx) => {
+      for (;;) {
+        await this.load();
+        cx.notify();
+        // props.click：截圖用（跟 props.select 一樣只給 layout），第一次畫完後模擬點一下這個專案
+        if (props()?.click && !this.clicked) {
+          this.clicked = true;
+          // 可給陣列依序點（例：["homunculus","homunculus"]＝先收起、再點紅字專案名稱跳第一張票，回饋 9 截圖用）
+          for (const p of [props().click].flat()) {
+            await new Promise((res) => cx.timer.after(800, () => res()));
+            this.openProject(p, cx);
+          }
+        }
+        // props.pick＝"<卡片編號>|<按鈕>"：截圖／端到端用，模擬按卡片按鈕（"<編號>|" 後面接文字＋"?" 結尾＝送「其他…」的文字），
+        // 走跟真按鈕同一條路（view json 的卡顯示指令；plugin 的卡寫請求給 plugin）
+        if (props()?.pick && !this.picked) {
+          this.picked = true;
+          await new Promise((res) => cx.timer.after(1500, () => res()));
+          const [id, label] = props().pick.split("|");
+          const c = this.allCards?.find((x) => x.id === id);
+          if (c && label.endsWith("?")) { this.asking = c.key; this.input.set_value(label.slice(0, -1)); this.submitAsk(cx); }
+          else if (c) this.pick(c, label, c.buttons.findIndex((b) => b.label === label), cx);
+          cx.notify();
+        }
+        // 資料夾不存在時 watchFolder 會丟錯：等 5 秒重試，不 crash
+        try { await watchFolder(this.dir); } catch { await new Promise((res) => cx.timer.after(5000, () => res())); }
+      }
+    });
+  }
+
+  // 讀資料夾裡每個專案；較晚開始的那次為準，較早的讀完就丟掉
+  async load() {
+    const g = (this.gen = (this.gen ?? 0) + 1);
+    const ls = await exec("ls", [this.dir]).catch(() => null);
+    if (g !== this.gen) return;
+    const projects = projectsFrom(ls?.stdout?.split("\n")).filter((p) => `${p}.json` !== CONFIG);
+    const cfg = await readTextFile(this.config).catch(() => null);
+    const tabMap = parseTabMap(cfg), spaceMap = parseSpaceMap(cfg);
+    if (g !== this.gen) return;
+    const docs = {}, texts = {};
+    for (const p of projects) {
+      const text = await readTextFile(`${this.dir}/${p}.json`).catch(() => null);
+      const next = docFromView(text, p);
+      if (g !== this.gen) return;
+      // 檔案壞了但有上一份好的：照舊顯示上一份，加一行提醒
+      const prev = this.docs[p]?.doc;
+      docs[p] = next.err && prev ? { doc: prev, stale: W.staleFile(p) } : next;
+      if (!next.err) texts[p] = text; else if (prev) texts[p] = this.texts?.[p];
+    }
+    this.projects = projects;
+    this.docs = docs;
+    this.texts = texts;
+    this.today = todayFromViews(texts);
+    this.viewCards = Object.entries(texts).flatMap(([p, text]) => cardsFromView(text, p));
+    this.tabMap = tabMap;
+    this.spaceMap = spaceMap;
+    this.colorMap = parseColorMap(cfg);
+    this.loading = false;
+    if (this.open && !projects.includes(this.open)) this.open = pickProject(projects, "");
+    if (this.open === "" && !this.closedByUser) this.open = pickProject(projects, "");
+  }
+
+  save() {
+    try {
+      localStorage.setItem("project", this.open);
+      localStorage.setItem("collapsed", JSON.stringify(this.collapsed));
+      localStorage.setItem("hideEmpty", JSON.stringify(this.hideEmpty));
+      localStorage.setItem("tkOpen", JSON.stringify(this.tkOpen));
+      localStorage.setItem("views", JSON.stringify(this.views));
+      localStorage.setItem("tabs", JSON.stringify(this.tabs));
+      localStorage.setItem("order", JSON.stringify(this.order));
+    } catch {}
+  }
+
+  view(p) {
+    const legacy = this.collapsed[p] ? { collapsed: this.collapsed[p], hideEmpty: this.hideEmpty[p] ?? [] } : null;
+    const v = viewFor(this.views, p, legacy);
+    return props()?.far ? { ...v, far: true } : v; // props.far：截圖用，看全期的票
+  }
+
+  // 畫面用的 doc：依「近期／全期」開關過濾票，數字由留下的票重算（圓點、子樹加總都跟畫面一致）
+  viewDoc(p) {
+    const doc = this.docs[p]?.doc;
+    if (!doc) return null;
+    const hasCard = (tk) => Boolean(this.group?.byTicket.has(`${p}|${tk.id}`));
+    return scopeDoc(doc, { today: ymd(new Date()), info: (id) => this.todayById?.get(id) ?? null, hasCard, includeFar: this.view(p).far });
+  }
+
+  // 沒記錄的專案每次照當下的票況算精簡狀態（不寫回，票況變了跟著變）；使用者一動就存下來
+  stateOf(p) {
+    if (this.collapsed[p]) return { collapsed: new Set(this.collapsed[p]), hideEmpty: new Set(this.hideEmpty[p] ?? []) };
+    const doc = this.viewDoc(p);
+    return doc ? viewState(doc, { ...this.view(p), tickets: false }) : { collapsed: new Set(), hideEmpty: new Set() };
+  }
+
+  setState(st) {
+    this.views[this.cur] ??= this.view(this.cur); // 第一次手動收合就把開關狀態定下來，之後 hideEmpty 被點空也不會讓「全樹」自己變開
+    this.collapsed[this.cur] = [...st.collapsed];
+    this.hideEmpty[this.cur] = [...st.hideEmpty];
+    this.save();
+  }
+
+  toggleNode(id, cx) {
+    const doc = this.viewDoc(this.cur);
+    if (!doc) return;
+    this.setState(toggleNode(doc, this.stateOf(this.cur), id));
+    cx.notify();
+  }
+
+  // 一次只展開一個專案：點另一個就收起前一個；點已展開的那個就收起
+  openProject(p, cx) {
+    const wasOpen = this.cur === p;
+    this.closedByUser = wasOpen;
+    this.open = wasOpen ? "" : p;
+    this.sel = null; this.review = null;
+    // 點還沒展開的紅字或轉圈中專案：等同點它畫面上第一張紅字票（沒有紅字才挑第一張轉圈票），收起的祖先打開，清單捲回頂端
+    const vdoc = this.viewDoc(p);
+    if (autoPick({ wasOpen, flagged: this.projFlag?.(p), busy: Boolean(vdoc && dot(vdoc.nodes.get(vdoc.root)).busy) })) {
+      const doc = vdoc;
+      const info = (id) => this.todayById?.get(id) ?? null;
+      const pick = doc && firstPickTicket(doc, (tk) => decideTicket(tk, info(tk.id), Boolean(this.group?.byTicket.has(`${p}|${tk.id}`))), (tk) => !(tk.done || info(tk.id)?.done) && info(tk.id)?.working === true, (l) => orderTickets(l, info));
+      if (pick) {
+        this.sel = pick; this.selProj = p;
+        const c = revealPath(this.collapsed[p], doc, pick.node);
+        if (c) this.collapsed[p] = c;
+        this.listKey = (this.listKey ?? 0) + 1; // 一般捲動區沒有「捲到某列」的 API；捲動位置跟著 id 記，換 id＝回到頂端
+      }
+    }
+    this.save();
+    cx.notify();
+  }
+
+  // 三個開關（每個專案各自記）。先把舊收合狀態遷移成新記錄（view），再翻一個。
+  // 「展開」：整份收合清單照新狀態改寫（開＝有票的目的列出票、關＝只列目的），之後各節點仍可各自開關。
+  // 「全樹」：hideEmpty 整組換成全部／空，收合不動。「全期」：展開開著時，票的展開清單跟著新範圍重算。
+  setView(key, cx) {
+    const p = this.cur;
+    if (!this.docs[p]?.doc) return;
+    const v = { ...this.view(p) };
+    v[key] = !v[key];
+    if (props()?.far) v.far = Boolean(this.views[p]?.far) !== (key === "far"); // props.far 只影響畫面，不把強制的 far:true 存進記錄
+    this.views[p] = v;
+    const doc = this.viewDoc(p);
+    if (key === "tickets") {
+      const st = viewState(doc, v);
+      this.tkOpen[p] = [...(st.tkOpen ?? [])];
+      this.collapsed[p] = [...st.collapsed];
+      this.hideEmpty[p] = [...st.hideEmpty];
+    } else {
+      if (key === "empty") {
+        this.collapsed[p] = this.collapsed[p] ?? [];
+        this.hideEmpty[p] = [...viewState(doc, { ...v, tickets: false }).hideEmpty];
+      }
+      if (v.tickets) this.tkOpen[p] = [...viewState(doc, v).tkOpen];
+    }
+    this.save();
+    cx.notify();
+  }
+
+  // 點目的名稱：選中／取消選中（同時只選一個）。票是「展開」開關自動展開的：第一次點照常選中，再點取消選中並一併收起票。
+  toggleSel(id, cx) {
+    // 點目的時，子樹有紅字票就選第一張紅字票、沒有就第一張轉圈票；都沒有維持選目的。再點取消，收起的祖先打開
+    const p = this.cur, doc = this.viewDoc(p);
+    const info = (tid) => this.todayById?.get(tid) ?? null;
+    const pick = doc && pickInNode(doc, id, (tk) => decideTicket(tk, info(tk.id), Boolean(this.group?.byTicket.has(`${p}|${tk.id}`))), (tk) => !(tk.done || info(tk.id)?.done) && info(tk.id)?.working === true, (l) => orderTickets(l, info));
+    const next = clickPurpose(this.sel, id, pick);
+    if (!next && this.tkOpen[this.cur]?.includes(id)) this.tkOpen[this.cur] = this.tkOpen[this.cur].filter((x) => x !== id);
+    this.sel = next; this.selProj = this.cur;
+    if (next && pick && next === pick) {
+      const c = revealPath(this.collapsed[p], doc, pick.node);
+      if (c) this.collapsed[p] = c;
+      this.listKey = (this.listKey ?? 0) + 1;
+    }
+    this.save();
+    cx.notify();
+  }
+
+  // 點票本身＝選中這張票（開 Linear 只走票尾的連結圖示）；再點取消
+  toggleTicketSel(nodeId, ticketId, cx) {
+    this.sel = selectTicket(this.sel, nodeId, ticketId); this.selProj = this.cur;
+    cx.notify();
+  }
+
+  render() {
+    const t = theme();
+    const shell = () => v_flex().id("purpose-tree").size_full().min_h(0).rounded(10).overflow_hidden().bg(t.chrome);
+    const note = (text, color) => div().px(14).py(10).text_size(11).text_color(color).child(text);
+    if (this.loading) return shell().child(note(W.loading, t.dim));
+    const sp = spaces(), colors = shared("space.colors");
+    const sid = sp.find((x) => x.active)?.id ?? "";
+    const tab = props()?.tab === "personal" || props()?.tab === "work" ? props().tab : tabFor(this.tabs, sid); // props.tab：截圖用，跟 props.select 一樣只給 layout
+    const shown = applyOrder(this.projects.filter((p) => this.inTab(p, tab)), this.order[tab]);
+    this.tab = tab; this.shown = shown; // 拖曳放開時用
+    // 目前展開的專案不屬於這個分頁：改展開分頁裡的第一個（不寫回記憶，切回來又是原本那個）
+    const openP = this.open === "" || shown.includes(this.open) ? this.open : shown[0] ?? "";
+    this.cur = openP; // 目前實際顯示的專案（this.open 只記使用者的選擇，不被分頁篩選改寫）
+    const cur = this.docs[openP];
+    if (this.sel && this.selProj === undefined) this.selProj = openP; // props.select 預選的那個
+    // 換專案（各專案的根都叫 root，只看節點在不在不夠）或節點不在了：清掉選擇
+    if (this.sel && (this.selProj !== openP || !cur?.doc?.nodes.has(this.sel.node))) this.sel = null;
+    // 等 plugin 的按鍵：plugin 看到了就不再藏；太久沒回應就把卡放回來並顯示錯誤
+    const settled = settlePending(this.pending, this.plugins(), Date.now());
+    this.pending = settled.pending;
+    if (settled.expired.length) this.err = settled.expired.map(W.noAnswer).join(" ");
+    // 決策卡掛到票：只看分頁內的專案；this.group 給下面各列取用
+    const cards = this.openCards();
+    this.allCards = cards;
+    // 票號短號（AS-末4碼）：整個面板一份對照表，撞號判斷涵蓋所有專案的樹上票與審查清單；卡片寫的 AS-號也用同一份反查
+    this.short = shortIds(Object.values(this.docs).flatMap((d) => d?.doc ? [...[...d.doc.nodes.values()].flatMap((n) => n.tickets.map((x) => x.id)), ...Object.values(d.doc.review ?? {}).flat().map((x) => x.id)] : []));
+    this.group = groupCards(cards, Object.fromEntries(shown.filter((p) => this.docs[p]?.doc).map((p) => [p, this.docs[p].doc])), this.short);
+    const keys = (p) => new Set([...this.group.byTicket.keys()].filter((k) => k.startsWith(`${p}|`)).map((k) => k.slice(p.length + 1)));
+    this.flagged = this.docs[openP]?.doc ? flaggedNodes(this.docs[openP].doc, keys(openP)) : new Set();
+    this.todayById = new Map((this.today.items ?? []).map((i) => [i.id, i]));
+    // props.working：截圖用（同 props.plugins），把這幾張票當成有 agent 在做
+    for (const id of props()?.working ?? []) this.todayById.set(id, { id, title: "", due: "", flags: [], ...this.todayById.get(id), working: true });
+    this.projFlag = (p) => keys(p).size > 0 || (this.group.orphans?.get(p)?.length ?? 0) > 0;
+    // 樹線（同 Spaces 側欄的 space 色）；沒有同名 space：設定檔的 color，再沒有就照側欄分配新 space 的規則給色
+    const spaceFills = Object.fromEntries(this.projects.flatMap((p) => { const c = spaceColor(p, sp, colors, { name: this.spaceMap[p], theme: t }); return c ? [[p, c]] : []; }));
+    const { fills, kept } = projectFills(this.projects, spaceFills, this.colorMap, this.colorKept);
+    if (JSON.stringify(kept) !== JSON.stringify(this.colorKept)) {
+      this.colorKept = kept;
+      try { localStorage.setItem("colors", JSON.stringify(kept)); } catch { /* 存不了：這次照算，下次再存 */ }
+    }
+    this.fill = Object.fromEntries(this.projects.map((p) => [p, fills[p] ?? FILL]));
+    return shell()
+      .child(this.modeBar(t, tab, sid, Boolean(cur?.doc)))
+      .child(v_flex().id(`pt-list-${this.listKey ?? 0}`).flex_1().min_h(0).pb(8).overflow_y_scroll()
+        .on_click((_e, cx) => {
+          if (this.dropped) { this.dropped = false; return; } // 剛放開拖曳：這次點擊不算點空白
+          if (this.sel) { this.sel = null; cx.notify(); } // 點空白處取消選擇（各列的點擊都有 stop_propagation）
+        })
+        // 在專案以外的地方放開、或拖出面板：取消拖曳
+        .on_mouse_up("left", (_e, cx) => { if (this.drag) { this.drag = null; cx.notify(); } })
+        .on_hover((hovered, cx) => { if (!hovered && this.drag) { this.drag = null; cx.notify(); } })
+        .children([...(this.projects.length ? [] : [note(docFromView(null).err, t.dim)]), ...shown.map((p) => this.projectBlock(p, t, openP, shown))]))
+      .children([this.err, ...pluginErrors(this.plugins(), Date.now())].filter(Boolean).map((m) => div().px(14).py(6).text_size(11).text_color(t.blocked).child(m)))
+      // 按了 view json 卡片的選項：面板不寫入，這裡顯示記下答案的指令
+      .when(Boolean(this.hint), (el) => el.child(h_flex().id("pt-hint").px(14).py(6).flex_wrap().text_size(11).text_color(t.muted).cursor_pointer()
+        .on_click((_e, cx) => { this.hint = ""; cx.notify(); }).children(wrapUnits(this.hint).map((u) => div().flex_none().child(u)))))
+      // plugin 的提示列：一則一行，有 action 就多一顆按鈕（按了交給那個 plugin）
+      .children(pluginNotices(this.plugins(), Date.now()).map((n) => h_flex().id(`pt-notice-${n.key}`).px(14).py(6).gap(8).items_center().text_size(11).text_color(t.blocked)
+        .child(div().flex_1().child(n.text))
+        .when(Boolean(n.action), (el) => el.child(div().id(`pt-notice-act-${n.key}`).px(6).rounded(4).bg(t.hover).cursor_pointer().child(n.action)
+          .on_click((_e, cx) => { cx.stop_propagation(); this.pressNotice(n, cx); })))))
+      .when(Boolean(cur?.doc), (el) => el.child(this.reviewFooter(cur.doc, t)));
+  }
+
+  // ───── 決策卡片 ─────
+  // 兩種來源：view json 的 decisions[]（面板自己回答：顯示指令），和 plugin mod 發佈在 shared 的卡（plugins.js）。
+  // plugin 的卡按了只寫一筆請求、叫醒那個 plugin；面板不執行指令、不送訊息。
+  // props.plugins：截圖用，代替 shared 的 plugin 卡片（{ [plugin]: { cards, notices, error } }，at 自動補上）
+  plugins() {
+    const fake = props()?.plugins;
+    if (fake && typeof fake === "object") return Object.fromEntries(Object.entries(fake).map(([k, v]) => [k, { ...v, at: Date.now() }]));
+    return shared(CARDS_KEY);
+  }
+
+  // 還沒回答的卡片；分頁由 groupCards 對到的專案決定。view json 的卡在前，plugin 的卡接後
+  openCards() {
+    return [...this.viewCards, ...pluginCards(this.plugins(), Date.now()).filter((c) => !this.pending[c.key])];
+  }
+
+  // 一筆請求給 plugin：寫進 shared，再用 run 叫醒它（mod 的 nextCommand 只收得到名稱，內容放 shared）。回傳這筆的 seq
+  request(req) {
+    const list = addRequest(shared(REQUESTS_KEY), req, Date.now(), maxSeen(shared(CARDS_KEY)));
+    setShared(REQUESTS_KEY, list);
+    run(`${req.plugin}.request`);
+    return list.at(-1)?.seq ?? 0;
+  }
+
+  // 按了 plugin 的卡：卡先藏起來，等 plugin 的 seen 追上這筆；ACK_MS 後重畫一次，沒回應就在那時報錯
+  press(c, req, cx) {
+    if (this.pending[c.key]) return; // 還在等上一下（藏起來之前又點到）：不送第二筆
+    this.err = "";
+    const seq = this.request({ plugin: c.plugin, uid: c.uid, rev: c.rev, ...req });
+    this.pending = { ...this.pending, [c.key]: { plugin: c.plugin, seq, at: Date.now() } };
+    cx.timer.after(ACK_MS + 200, () => cx.notify());
+    cx.notify();
+  }
+
+  // 按了卡片的按鈕：「其他…」開輸入框；view json 的卡顯示記下答案的指令；plugin 的卡交給 plugin
+  pick(c, label, i, cx) {
+    if (label === ASK) { this.asking = c.key; this.input.set_value(""); this.input.focus(); cx.notify(); return; }
+    if (c.plugin === VIEW_SRC) { this.hint = answerHint(c, label); cx.notify(); return; }
+    this.press(c, { button: label, index: i }, cx);
+  }
+
+  // 卡片提示列的按鈕（例如重送）：交給發出提示的 plugin
+  pressNotice(n, cx) {
+    this.request({ plugin: n.plugin, notice: n.id });
+    cx.notify();
+  }
+
+  submitAsk(cx) {
+    const text = this.input.value().trim();
+    const it = this.allCards.find((c) => c.key === this.asking);
+    if (!text) return;
+    this.asking = null;
+    if (!it) { this.err = W.gone; cx.notify(); return; }
+    if (it.plugin === VIEW_SRC) { this.hint = answerHint(it, "", text); cx.notify(); return; } // 面板不寫入，顯示指令
+    this.press(it, { text }, cx);
+  }
+
+  // 卡片的連結（plugin 給的檔案）：點了在卡片裡展開檔案內容（readTextFile，本機與遠端都行），再點收起。只顯示前 DOC_LINES 行。
+  openDoc(c, l, cx) {
+    const key = `${c.key}|${l.path}`;
+    if (this.doc === key) { this.doc = null; cx.notify(); return; }
+    this.doc = key; this.mdDocs ??= {};
+    const seq = (this.docSeq = (this.docSeq ?? 0) + 1);
+    this.mdDocs[key] = { loading: true, seq };
+    const commit = (v) => { if (this.mdDocs[key]?.seq === seq) { this.mdDocs[key] = { ...v, seq }; return true; } return false; };
+    cx.spawn(async (cx) => {
+      const TIMEOUT = {};
+      try {
+        const r = await Promise.race([readTextFile(l.path, { on: l.machine ?? null }), new Promise((res) => cx.timer.after(DOC_LIMIT_MS, () => res(TIMEOUT)))]);
+        commit(r === TIMEOUT ? { err: W.readTimeout } : r == null ? { err: W.noFile } : { text: r });
+      } catch { commit({ err: W.unreadable }); }
+      cx.notify();
+    });
+    cx.notify();
+  }
+
+  // 一張決策卡：無框、底色區隔；問題一行 → 選項按鈕一行「A：選了會發生什麼」
+  // （所有選項同底色，star 那顆只換成強調色文字）→ 其他…（卡片允許回覆時）→ 細節（預設收起）
+  card(c, t, ticketId = "", ticketTitle = "") {
+    const dc = decideCard(t.chrome, t.foreground, statusColors(t).decide, t.accent) ?? { fill: t.hover, border: t.border, title: statusColors(t).decide, dim: t.dim, rec: t.accent }; // 面板底色是 t.chrome
+    const para = (txt) => div().text_size(12).text_color(dc.dim).child(txt);
+    const details = c.details;
+    const btns = c.buttons;
+    const asking = this.asking === c.key;
+    const note = c.state === "waiting" ? W.waitingReply : c.note;
+    const links = c.links;
+    const shown = this.doc?.startsWith(`${c.key}|`) ? this.doc.slice(c.key.length + 1) : null;
+    const dd = shown ? this.mdDocs?.[this.doc] : null;
+    const lines = dd?.text != null ? dd.text.split("\n") : [];
+    const open = detailsOpen(this.detailOpen, c.key, props()?.details);
+    const hasDetail = details.length > 0 || links.length > 0;
+    return v_flex().id(`pc-${c.key}`).gap(4).py(6).pl(8).pr(6).my(2).rounded(8).bg(dc.fill)
+      .on_click((_e, cx) => cx.stop_propagation()) // 卡片空白處不當作「點空白取消選擇」
+      .child(h_flex().flex_wrap().text_size(12.5).font_semibold().text_color(dc.title) // 跟按鈕同一套折行，標點不落行首
+        .children(wrapUnits(cardTitle(c, ticketId, ticketTitle)).map((u) => div().flex_none().child(u))))
+      .when(Boolean(note), (el) => el.child(para(note)))
+      .when(Boolean(c.error), (el) => el.child(div().text_size(11.5).text_color(t.blocked).child(c.error)))
+      .children(btns.map((b, i) => h_flex().id(`pco-${c.key}-${i}`).min_h(26).px(8).py(4).items_start().rounded(6).text_size(12.5).cursor_pointer()
+        .bg(dc.opt ?? t.hover).hover((s) => s.bg(t.selected))
+        .on_click((_e, cx) => { cx.stop_propagation(); this.pick(c, b.label, i, cx); })
+        // 一段一段 flex_wrap：只在段之間折行，標點不會單獨落到行首（wrapUnits）
+        .child(h_flex().flex_1().min_w(0).flex_wrap().text_color(b.star ? dc.rec : t.foreground).when(b.star, (el) => el.font_medium())
+          .children(wrapUnits(buttonText(b)).map((u) => div().flex_none().child(u))))))
+      // 回饋 7：「其他…」與「▸ 細節」同一行小字（左其他、右細節）；按其他…時左邊換成輸入框
+      .child(h_flex().min_h(24).px(8).gap(8).items_center().text_size(11.5).text_color(dc.dim)
+        .when(asking, (el) => el.child(div().flex_1().min_w(0).child(Input.new(this.input).h(24).px(8).rounded(6).border_1().border_color(t.accent).bg(t.background).text_size(12).text_color(t.foreground))))
+        .when(!asking && c.reply, (el) => el.child(div().id(`pco-${c.key}-ask`).cursor_pointer().hover((s) => s.text_color(t.foreground))
+          .on_click((_e, cx) => { cx.stop_propagation(); this.pick(c, ASK, -1, cx); }).child(W.other)))
+        .when(!asking, (el) => el.child(div().flex_1()))
+        .when(hasDetail, (el) => el.child(div().id(`pcx-${c.key}`).flex_none().cursor_pointer().hover((s) => s.text_color(t.foreground))
+          .on_click((_e, cx) => { cx.stop_propagation(); this.detailOpen = { ...(this.detailOpen ?? {}), [c.key]: !open }; cx.notify(); })
+          .child(`${W.details} ${open ? "▾" : "▸"}`)))) // 回饋 8：箭頭在字的右邊
+      .when(open && hasDetail, (el) => el.child(v_flex().gap(3).pl(8).pb(2)
+        .children(details.map((d) => para(d)))
+        .children(links.map((l, i) => div().id(`pcd-${c.key}-${i}`).text_size(12).text_color(t.accent).cursor_pointer().hover((s) => s.text_color(t.foreground))
+          .on_click((_e, cx) => { cx.stop_propagation(); this.openDoc(c, l, cx); }).child(`${shown === l.path ? "▾" : "▸"} ${l.label}`)))
+        .when(Boolean(dd?.loading), (e2) => e2.child(para(W.loading)))
+        .when(Boolean(dd?.err), (e2) => e2.child(div().text_size(11.5).text_color(t.blocked).child(dd.err)))
+        .when(dd?.text != null, (e2) => e2.child(v_flex().gap(2).px(8).py(8).rounded(8).bg(t.background).text_size(11.5).text_color(t.dim)
+          .children(lines.slice(0, DOC_LINES).map((l) => div().min_h(14).child(l || " ")))
+          .when(lines.length > DOC_LINES, (e3) => e3.child(div().text_color(t.muted).child(W.firstLines(DOC_LINES, lines.length))))))));
+  }
+
+  // 右上三個開關（每個專案各自記）：開＝亮底，關＝暗
+  modeBar(t, tab, sid, hasDoc) {
+    const count = (tabId) => tabTicketCount(this.projects.filter((p) => this.inTab(p, tabId)).map((p) => this.viewDoc(p)));
+    // 分頁裡有卡在某人決定的票（同專案名變紅的判斷）：標籤字用 statusColors(t).decide
+    const flagged = (id) => tabFlagged(this.allCards, Object.fromEntries(this.projects.filter((p) => this.inTab(p, id) && this.docs[p]?.doc).map((p) => [p, this.docs[p].doc])));
+    const pill = (id, label, n) => {
+      const on = tab === id;
+      return h_flex().id(`pt-tab-${id}`).h(26).px(10).gap(6).items_center().rounded(7).text_size(12.5).cursor_pointer()
+        .when(on, (el) => el.bg(t.selected).text_color(t.foreground).font_medium())
+        .when(!on, (el) => el.text_color(t.muted).hover((s) => s.bg(t.hover)))
+        .child(flagged(id) ? div().text_color(statusColors(t).decide).child(label) : label).when(n > 0, (el) => el.child(div().text_size(11).text_color(t.dim).child(String(n))))
+        .on_click((_e, cx) => { cx.stop_propagation(); this.tabs[sid] = id; this.sel = null; this.save(); cx.notify(); });
+    };
+    const v = this.view(this.cur);
+    const sw = (key) => { const sty = switchStyle(v[key]); return div().id(`pt-sw-${key}`).h(24).px(8).flex().items_center().rounded(6).text_size(11.5).cursor_pointer()
+      .bg(t[sty.bg]).text_color(t[sty.fg]).hover((s) => s.bg(t[sty.hoverBg]))
+      .on_click((_e, cx) => this.setView(key, cx)).child(viewLabel(key, v[key])); };
+    return h_flex().h(40).flex_none().px(8).gap(4).items_center()
+      .child(pill("work", W.tabs.work, count("work"))).child(pill("personal", W.tabs.personal, count("personal")))
+      .child(div().flex_1())
+      .when(hasDoc, (el) => el.child(sw("tickets")).child(sw("far")).child(sw("empty")));
+  }
+
+  // 一個專案：收著＝一列；展開＝整棵樹（根那列顯示專案名）
+  inTab(p, tab) { return projectInTab(this.docs[p]?.doc?.source, tab, this.tabMap[p]); }
+
+  // 一個專案的整塊（收著一列、展開整棵樹）＝拖曳的目標。手感照 herdr 的 Spaces 側欄：
+  // 按住專案列開始、移到別的專案上換目標、放開才換位；被拖的半透明，目標畫 2px 線（往下拖在底、往上拖在頂）
+  projectBlock(p, t, openP, shown) {
+    const line = dropLine(shown, this.drag, p);
+    return v_flex().id(`pt-blk-${p}`).relative().flex_none()
+      .when(Boolean(this.drag?.active) && this.drag.from === p && this.drag.over !== p, (el) => el.opacity(0.5))
+      .when(Boolean(line), (el) => el.child(div().absolute().left(0).right(0).h(2).bg(t.accent)
+        .when(line === "bottom", (l) => l.bottom(0)).when(line === "top", (l) => l.top(0))))
+      .on_mouse_move((e, cx) => {
+        const prev = this.drag, next = dragNext(prev, { type: "move", p, y: e.position.y });
+        this.drag = next;
+        if (next?.active !== prev?.active || next?.over !== prev?.over) cx.notify(); // 只在畫面會變時重畫
+      })
+      .on_mouse_up("left", (_e, cx) => {
+        const d = this.drag;
+        this.drag = dragNext(d, { type: "up" });
+        if (dropOn(d, p)) {
+          this.order[this.tab] = reorder(this.shown, d.from, p);
+          this.dropped = true;
+          this.save();
+        }
+        cx.notify();
+      })
+      .children(this.projectRows(p, t, openP));
+  }
+
+  projectRows(p, t, openP = this.cur) {
+    const raw = this.docs[p] ?? {};
+    const vd = this.viewDoc(p);
+    const d = vd ? { ...raw, doc: vd } : raw;
+    if (p !== openP || !d.doc) {
+      const n = d.doc?.nodes.get(d.doc.root);
+      const head = this.rootRow(p, n, false, t, null, p === openP);
+      if (p !== openP || !d.err) return [head];
+      const missing = d.err === W.noData;
+      return [head, div().px(14).pb(6).text_size(11).text_color(missing ? t.dim : t.blocked)
+        .child(missing ? d.err : W.brokenFile(p, d.err))];
+    }
+    const order = (l) => orderTickets(l, (id) => this.todayById?.get(id) ?? null);
+    const plain = (({ collapsed, hideEmpty }) => visibleRows(d.doc, collapsed, hideEmpty, this.sel?.node ?? null, { tkOpen: new Set(this.tkOpen[p] ?? []), order }))(this.stateOf(p));
+    const marks = pathMarks(plain, this.sel);
+    const rows = plain.map((r, i) => ({ ...r, mark: marks[i] }));
+    return [
+      ...(d.stale ? [div().px(14).pb(4).text_size(11).text_color(t.muted).child(d.stale)] : []),
+      ...rows.flatMap((r) => (r.depth === 0
+        ? [this.rootRow(p, r.node, true, t, r), ...this.orphanRows(p, t)]
+        : [r.kind === "ticket" ? this.ticketNode(r, t) : this.row(r, t)])),
+    ];
+  }
+
+  // 對不到樹上票的待決卡（票沒標目的、節點不存在，或卡只寫了專案）放在專案最上方，紅色數字；點標題收合
+  orphanRows(p, t) {
+    const cs = this.group?.orphans?.get(p) ?? [];
+    if (!cs.length) return [];
+    this.orphanShut ??= new Set();
+    const open = !this.orphanShut.has(p);
+    const head = h_flex().id(`pt-orphan-${p}`).h(24).px(14).gap(8).items_center().text_size(12).text_color(t.foreground).cursor_pointer()
+      .hover((s) => s.bg(t.hover))
+      .on_click((_e, cx) => { cx.stop_propagation(); if (open) this.orphanShut.add(p); else this.orphanShut.delete(p); cx.notify(); })
+      .child(div().w(10).flex_none().text_size(11).child(open ? "▾" : "▸"))
+      .child(div().flex_1().child(W.orphans))
+      .child(div().text_size(11).font_semibold().text_color(statusColors(t).decide).child(String(cs.length)));
+    return open ? [head, v_flex().id(`pt-orphan-list-${p}`).gap(4).px(14).pb(6).children(cs.map((c) => this.card(c, t)))] : [head];
+  }
+
+  // 專案列上所有點擊都走這裡：stop_propagation 會讓放開事件到不了區塊與清單的 on_mouse_up，
+  // 所以先清拖曳狀態（12/14 藍線 bug）。tests/round-v.test.mjs 的結構測試確保 rootRow 沒有漏網的 on_click
+  rowClick(fn) {
+    return (_e, cx) => { cx.stop_propagation(); this.drag = dragNext(this.drag, { type: "click" }); fn(cx); };
+  }
+
+  // 專案那列：點圓點或名稱切換展開（一次一個）；展開時再點名稱看專案使命
+  rootRow(p, n, isOpen, t, r, errOpen = false) {
+    const sel = isOpen && n && this.sel?.node === n.id && !this.sel.ticket; // 底色只給被選的那一個
+    const onPath = Boolean(isOpen && r?.mark?.on); // 路徑上的目的說明都展開
+    const lc = this.fill?.[p] ?? FILL;
+    const below = isOpen && r?.expanded;
+    const dotCol = v_flex().w(COL).flex_none().self_stretch().items_center()
+      .child(h_flex().h(ROW + 4).flex_none().items_center().justify_center().child(div().id(`pt-pdot-${p}`).size(COL).flex_none()
+        .flex().items_center().justify_center().cursor_pointer().child(n ? this.dot(n, t, p, projectDotColor(p, this.fill, FILL)) : div().size(6).rounded_full().bg(t.dim))
+        .on_click(this.rowClick((cx) => this.openProject(p, cx)))))
+      .child(div().w_full().flex_1().when(below, (el) => el.child(vline(r?.mark?.dotBelow ? t.foreground : lc, Boolean(r?.mark?.dotBelow), SEG_START.rootBelow, true))));
+    const title = h_flex().id(`pt-p-${p}`).h(ROW + 4).flex_none().gap(6).items_center().min_w(0).pr(10).cursor_pointer()
+      .child(div().text_size(13.5).font_semibold().text_color(({ decide: statusColors(t).decide, muted: t.muted, foreground: t.foreground })[projectNameTone({ flagged: this.projFlag?.(p), empty: Boolean(n && dot(n).total === 0) })]).child(projectLabel(p)))
+      // 回饋 10：名稱旁不畫箭頭（展開與否看樹本身）；被藏的沒票子目的由右上「分枝／全樹」開關控制
+      .on_click(this.rowClick((cx) => {
+        if (!isOpen || !n) return this.openProject(p, cx);
+        this.toggleSel(n.id, cx);
+      }));
+    return h_flex().id(`pt-pr-${p}`).flex_none().px(8).items_start().when(sel, (el) => el.bg(t.raised))
+      .on_mouse_down("left", (e) => { this.drag = dragNext(this.drag, { type: "down", p, y: e.position.y }); this.dropped = false; }) // 按住專案列；移動超過門檻才算拖曳（不 notify：畫面不變）
+      .child(dotCol)
+      .child(v_flex().flex_1().min_w(0).pl(4).child(title).when(onPath, (el) => el.child(this.detail(n, t))));
+  }
+
+  // 一列：[祖先直線欄…][轉角欄][圓點欄][名稱＋展開內容]。直線欄 self_stretch，展開時跟著拉長。
+  row(r, t) {
+    const lc = this.fill?.[this.cur] ?? FILL;
+    const n = r.node, sel = this.sel?.node === n.id && !this.sel.ticket, paused = n.status === "paused", planned = n.status === "planned";
+    const m = r.mark, pc = t.foreground; // 路徑上的線用前景色，跟專案色的其他線明顯不同
+    const guide = (on, i) => guideCol(on, m?.cols[i + 1] ? pc : lc, Boolean(m?.cols[i + 1])), elbow = () => elbowCol(r.last, lc, pc, m, r.depth);
+    const below = r.expanded; // 有展開的子節點：圓點下方接直線到子節點的轉角
+    const dotCol = v_flex().w(COL).flex_none().self_stretch().items_center()
+      // 點擊範圍固定一欄大小（小點只有 6px，不包一層很難點到）
+      .child(h_flex().h(ROW).flex_none().items_center().justify_center().child(div().id(`pt-dot-${n.id}`).size(COL).flex_none()
+        .flex().items_center().justify_center().child(this.dot(n, t, this.cur))
+        .when(r.hasChildren, (el) => el.cursor_pointer().on_click((_e, cx) => { cx.stop_propagation(); this.toggleNode(n.id, cx); }))))
+      .child(div().w_full().flex_1().when(below, (el) => el.child(vline(m?.dotBelow ? pc : lc, Boolean(m?.dotBelow), SEG_START.dotBelow, true))));
+    // 沒有票的目的整列灰；暫停、計畫的字降一階
+    const empty = dot(n).total === 0;
+    const tone = nodeTone({ flagged: this.flagged?.has(n.id), sel, empty, paused, planned }); // dim 在淺色主題對比不到 3:1，灰列用 muted
+    const fg = tone === "decide" ? statusColors(t).decide : tone === "muted" ? t.muted : t.foreground;
+    const title = h_flex().id(`pt-n-${n.id}`).h(ROW).flex_none().gap(6).items_center().min_w(0).pr(10).cursor_pointer()
+      .child(div().min_w(0).overflow_hidden().whitespace_nowrap().text_ellipsis().text_size(12.5).text_color(fg)
+        .when(sel, (el) => el.font_semibold()).child(n.id))
+      .when(paused, (el) => el.child(tag(W.paused, t)))
+      .when(planned, (el) => el.child(tag(W.planned, t)))
+      .on_click((_e, cx) => { cx.stop_propagation(); this.toggleSel(n.id, cx); });
+    return h_flex().id(`pt-r-${n.id}`).flex_none().px(8).items_start().when(sel, (el) => el.bg(t.raised))
+      .children(r.guides.map(guide))
+      .child(elbow())
+      .child(dotCol)
+      .child(v_flex().flex_1().min_w(0).pl(4).child(title).when(Boolean(m?.on), (el) => el.child(this.detail(n, t))));
+  }
+
+  // 票節點（目的展開後的子節點）：同樣的樹線，圓點不放數字；決策卡縮排在票底下
+  ticketNode(r, t) {
+    const lc = this.fill?.[this.cur] ?? FILL;
+    const tk = r.ticket, n = r.node, m = r.mark, pc = t.foreground;
+    const sel = this.sel?.ticket === tk.id && this.sel.node === n.id;
+    const cs = this.group?.byTicket.get(`${this.cur}|${tk.id}`) ?? [];
+    const ti = this.todayById?.get(tk.id) ?? null;
+    const tone = ticketTone(tk, t, cs.length > 0, ti, true);
+    const d = ticketDot({ ...tk, done: Boolean(tone.isDone) }, { decide: tone.decide, working: Boolean(ti?.working) });
+    const col = d.kind === "decide" ? statusColors(t).decide : n.status === "paused" ? FILL_PAUSED : projectDotColor(this.cur, this.fill, FILL);
+    const M = TICKET_MARK;
+    const mark = div().size(M.box).flex_none().flex().items_center().justify_center().child(d.busy
+      ? svg(M.spinner).size(M.ring).flex_none().text_color({ decide: statusColors(t).decide, muted: t.muted, working: statusColors(t).working }[ticketSpinTone(d.kind, n.status === "paused")]).spin(M.spinMs)
+      : div().size(M.dot).flex_none().rounded_full().bg(d.kind === "done" ? t.dim : col));
+    const dotCol = v_flex().w(COL).flex_none().self_stretch().items_center()
+      .child(h_flex().h(ROW).flex_none().items_center().justify_center().child(div().id(`pt-td-${tk.id}`).size(COL).flex_none().flex().items_center().justify_center().child(mark)
+        .on_click((_e, cx) => { cx.stop_propagation(); this.toggleTicketSel(n.id, tk.id, cx); })));
+    const tail = ticketTail(tk, ti);
+    const open = (_e, cx) => { cx.stop_propagation(); exec("open", [tk.url]).catch(() => {}); };
+    const tailEl = tail.kind === "none" ? null : tail.kind === "date"
+      ? div().id(`pt-tl-${tk.id}`).flex_none().text_size(10).line_height("17px").text_color(tone.b === 0 ? t.blocked : t.muted)
+          .when(tail.link, (e) => e.cursor_pointer().hover((s) => s.text_color(tone.b === 0 ? t.blocked : t.foreground).underline()).on_click(open)).child(tail.text)
+      : div().id(`pt-tl-${tk.id}`).flex_none().h(17).flex().items_center().cursor_pointer().text_color(t.dim).hover((s) => s.text_color(t.foreground))
+          .on_click(open).child(svg("mods/purpose-tree/link.svg").size(9).flex_none());
+    const body = v_flex().id(`pt-t-${tk.id}`).flex_1().min_w(0).pl(4).pt(3).pb(3).pr(10).cursor_pointer().hover((s) => s.bg(t.hover))
+      .on_click((_e, cx) => { cx.stop_propagation(); this.toggleTicketSel(n.id, tk.id, cx); })
+      .child(h_flex().items_start().gap(6).text_size(12)
+        .when(Boolean(ti?.flags?.length), (el) => el.child(div().flex_none().text_size(11).line_height("17px").font_semibold().text_color(t.accent).child(ti.flags.join(" "))))
+        .child(div().flex_1().min_w(0).line_height("17px").max_h(51).overflow_hidden().text_color(tone.c).when(tone.isDone, (el) => el.line_through()).child(ticketLabel(tk, this.short)))
+        // 票尾只放一個：有 due＝小一階的日期，日期本身就是 Linear 連結（hover 才加底線）；沒 due＝更小的連結圖示。點票本身是選擇
+        .when(tail.kind !== "none", (el) => el.child(tailEl)));
+    return h_flex().id(`pt-tr-${tk.id}`).flex_none().px(8).items_start().when(sel, (el) => el.bg(t.raised))
+      .children(r.guides.map((on, i) => guideCol(on, m?.cols[i + 1] ? pc : lc, Boolean(m?.cols[i + 1]))))
+      .child(elbowCol(r.last, lc, pc, m, r.depth))
+      .child(dotCol)
+      // 決策卡只在選中這張票時展開；沒選時票列的紅字（tone.decide）就是提示
+      .child(v_flex().flex_1().min_w(0).child(body).when(cs.length > 0 && cardsVisible(this.sel, n.id, tk.id), (el) => el.child(v_flex().gap(4).pb(4).pr(10).children(cs.map((c) => this.card(c, t, tk.id, tk.title))))));
+  }
+
+  // 有票：實心底＋白字的票數，有進行中再加一圈轉動的弧；沒票：小灰點；planned：虛線圈
+  dot(n, t, p, color) {
+    const d = dot(n), paused = n.status === "paused";
+    if (n.status === "planned") {
+      return div().size(DOT).rounded_full().flex().items_center().justify_center().text_size(9.5).font_semibold()
+        .border(1.2).border_dashed().border_color(t.muted).text_color(t.muted).child(d.total ? String(d.total) : "");
+    }
+    if (!d.total) return div().size(6).rounded_full().bg(color && !paused ? color : t.dim);
+    const fill = div().size(DOT).flex_none().rounded_full().flex().items_center().justify_center().text_size(9.5).font_semibold()
+      .bg(paused ? FILL_PAUSED : color ?? projectDotColor(p, this.fill, FILL)).text_color("#ffffff").child(String(d.total));
+    if (!d.busy) return fill;
+    return div().relative().size(COL).flex_none().flex().items_center().justify_center()
+      .child(fill)
+      .child(svg("mods/purpose-tree/ring.svg").absolute().inset_0().size(COL).text_color(paused ? t.muted : t.working).spin(1200));
+  }
+
+  detail(n, t) {
+    return v_flex().gap(4).pb(8).pr(10)
+      .child(div().text_size(12).text_color(t.muted).child(n.purpose));
+  }
+
+  reviewFooter(doc, t) {
+    // 每種一列；點開的那種，票清單接在它自己下面
+    return v_flex().flex_none().border_t(1).border_color(t.border).py(4)
+      .children(REVIEW_KINDS.flatMap(({ key }) => {
+        const label = W.review[key];
+        const list = doc.review[key], n = list.length, on = this.review === key && n > 0;
+        const head = h_flex().id(`pt-rv-${key}`).h(24).px(14).gap(8).items_center().text_size(12)
+          .text_color(n ? (on ? t.foreground : t.muted) : t.dim)
+          .when(n > 0, (el) => el.cursor_pointer().hover((s) => s.bg(t.hover)).on_click((_e, cx) => { this.review = on ? null : key; cx.notify(); }))
+          .child(div().w(10).flex_none().text_size(11).child(n ? (on ? "▾" : "▸") : ""))
+          .child(div().flex_1().child(label))
+          .child(div().text_size(11).font_semibold().text_color(n ? t.blocked : t.dim).child(String(n)));
+        return on
+          ? [head, v_flex().id(`pt-rv-list-${key}`).max_h(360).overflow_y_scroll().px(14).pb(4).children(list.map((tk) => ticketRow(tk, suggestion(key, tk), t, false, null, this.short)))]
+          : [head];
+      }));
+  }
+}
+
+function tag(text, t) {
+  return div().flex_none().px(5).rounded(4).text_size(10).text_color(t.muted).bg(t.hover).child(text);
+}
+
+// 樹線：專案的 space 顏色，LINE＝2px
+function line(el, color) {
+  return el.border_l(LINE).border_color(color);
+}
+// 路徑上的線（flow＝true）：淡的軌道上疊一排 frames 輪播的亮格（logic.js FLOW），亮點沿路徑往下、轉角往右走。
+// 沒有選擇就沒有 flow 的線，也就沒有動畫；frames 只在畫面上才跑、不重新 render。
+// 列高不是 12px 倍數的列（展開說明、兩行票名）交界處相位會跳一格，直線段之間不知道彼此的實際高度。
+// 亮格只畫到一段最長的長度，再長的部分只剩軌道：圓點下方（跨過展開說明）600px；其他段（一列高、含兩行票名或決策卡）160px
+const TRACK = 0.35;
+const FLOW_LONG = [0, 1, 2].map((s) => flowFrames(150, s)), FLOW_SHORT = [0, 1, 2].map((s) => flowFrames(40, s));
+const flowText = (color, list) => div().absolute().top(0).left(0).text_size(FLOW.cell / 1.2).line_height(`${FLOW.cell}px`).text_color(color).frames(list, FLOW.ms);
+const flowBar = (color, start, long = false) => div().relative().overflow_hidden()
+  .child(div().absolute().inset_0().bg(color).opacity(TRACK))
+  .child(flowText(color, (long ? FLOW_LONG : FLOW_SHORT)[start]));
+// 橫線：每格一個元素（字比格大再裁），接在直線最後一格之後
+const flowRow = (color, start, px) => div().relative().overflow_hidden().h(LINE).w_full()
+  .child(div().absolute().inset_0().bg(color).opacity(TRACK))
+  .child(div().absolute().inset_0().flex().children(Array.from({ length: cellsFor(px) }, (_, c) =>
+    div().w(FLOW.cell).h(LINE).flex_none().relative().overflow_hidden()
+      .child(div().absolute().top(-3).left(0).text_size(8).line_height("8px").text_color(color).frames(cellFrames(start + c), FLOW.ms)))));
+const vline = (color, flow, start = 0, long = false) => flow
+  ? flowBar(color, start, long).ml(COL / 2 - LINE / 2).w(LINE).h_full()
+  : line(div().ml(COL / 2 - LINE / 2).h_full(), color);
+const guideCol = (on, color, flow = false) => div().w(COL).flex_none().self_stretch().when(on, (el) => el.child(vline(color, flow)));
+// 轉角欄：m＝這列的路徑標記（pathMarks）。上半直線亮＝路徑經過；橫線亮＝這列自己在路徑上；下半（通往之後的兄弟）只有路徑前的兄弟列才亮。
+// 路徑沒經過：border_l＋border_b 畫轉角（最後一個兄弟圓角）。路徑經過：直線是 flow（沒有圓角）；橫線只有這列自己在路徑上才 flow，
+// 否則是專案色。橫線從直線右邊開始，不壓到直線。
+const CORNER_W = COL / 2 + LINE / 2;
+const elbowCol = (last, lc, pc, m, depth) => {
+  const top = Boolean(m?.cols[depth]), on = Boolean(m?.on);
+  const box = () => div().ml(COL / 2 - LINE / 2).w(CORNER_W).h(CORNER_H).flex_none();
+  const corner = top
+    ? box().relative()
+      .child(flowBar(pc, 0).absolute().top(0).left(0).w(LINE).h_full())
+      .child(div().absolute().left(LINE).bottom(0).w(CORNER_W - LINE).child(on ? flowRow(pc, SEG_START.corner, CORNER_W - LINE) : div().h(LINE).w_full().bg(lc)))
+    : line(box().border_b(LINE), lc).when(last, (el) => el.rounded_bl(6));
+  return v_flex().w(COL).flex_none().self_stretch()
+    .child(corner)
+    .child(div().flex_1().when(!last, (el) => el.child(vline(top && !on ? pc : lc, top && !on, SEG_START.elbowBelow))));
+};
+
+// 票一列：號碼＋標題（左緣對齊目的說明）。今日票（today.json）的規則：逾期紅＋日期、今天白、下一工作天淺綠、下下工作天深綠、
+// 其他灰、done 劃線、flags 在前、working 轉圈。待你決定（needs_decision 或有決策卡）用 t.blocked。
+// tree＝目的樹裡的票：due 先用 today.json、沒有就用票自己的，沒 due 的未完成票灰；審查清單（tree=false）沒有 today.json 的票維持白字。
+function ticketTone(tk, t, hasCard, ti, tree = false) {
+  const today = ymd(new Date());
+  const isDone = tk.done || ti?.done;
+  const decide = decideTicket(tk, ti, hasCard);
+  const b = isDone ? 4 : tree ? ticketBucket(tk, ti, today) : ti ? bucket(ti.due, today) : 1;
+  const dueFg = isDone ? t.dim : !tree && !ti ? t.foreground : b === 0 ? t.blocked : b === 2 ? "#a6e3a1" : b === 3 ? "#3fa55b" : b === 4 ? "#7f849c" : t.foreground;
+  return { isDone, decide, b, c: decide ? statusColors(t).decide : dueFg };
+}
+
+function ticketRow(tk, hint, t, hasCard = false, ti = null, short = null) {
+  const { isDone, b, c } = ticketTone(tk, t, hasCard, ti);
+  const sub = hint;
+  return v_flex().id(`pt-t-${tk.key ?? tk.id}`).py(2).rounded(5).cursor_pointer().hover((s) => s.bg(t.hover))
+    .on_click((_e, cx) => { cx.stop_propagation(); if (tk.url) exec("open", [tk.url]).catch(() => {}); })
+    .child(h_flex().items_start().gap(6).text_size(12)
+      .when(Boolean(ti?.working), (el) => el.child(div().h(17).flex_none().flex().items_center().child(svg("mods/workspace-chrome/spinner.svg").size(12).flex_none().text_color(statusColors(t).working).spin(900))))
+      .when(Boolean(ti?.flags?.length), (el) => el.child(div().flex_none().text_size(11).line_height("17px").font_semibold().text_color(t.accent).child(ti.flags.join(" "))))
+      // 票號寫在標題前面同一段文字裡（折行時不佔一欄）；最多三行：同前綴的票（例「PostHog 減量：…」）截斷後分不出來
+      .child(div().flex_1().min_w(0).line_height("17px").max_h(51).overflow_hidden().text_color(c).when(Boolean(isDone), (el) => el.line_through()).child(ticketLabel(tk, short)))
+      .when(Boolean(ti) && b === 0, (el) => el.child(div().flex_none().text_size(11).line_height("17px").text_color(t.blocked).child(shortDate(ti.due)))))
+    .when(Boolean(sub), (el) => el.child(div().text_size(11).text_color(c).child(sub)));
+}

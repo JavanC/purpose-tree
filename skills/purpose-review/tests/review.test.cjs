@@ -38,36 +38,14 @@ root:
       paused_reason: later
 `;
 
-test('no tree → bootstrap inventory without plumbing', () => {
+test('no tree → mode no_tree, no inventory (building a tree is purpose-plant)', () => {
   const r = repo();
-  r.write('src/a.js', '1'); r.write('src/b.js', '1'); r.write('README.md', 'x'); r.write('tests/t.js', '1');
+  r.write('src/a.js', '1'); r.write('README.md', 'x');
   r.sh('add', '.'); r.sh('commit', '-qm', 'init');
   const out = r.run();
-  assert.strictEqual(out.mode, 'bootstrap');
-  assert.deepStrictEqual(out.inventory, [{ entry: 'src/', files: 2 }]);
-  assert.deepStrictEqual(out.intent_docs, ['README.md']);
-});
-
-test('bootstrap inventory goes one level deeper into feature areas', () => {
-  const r = repo();
-  r.write('src/compliance/a.js', '1'); r.write('src/compliance/b.js', '1');
-  r.write('src/sync/c.js', '1'); r.write('src/main.js', '1'); r.write('ops/deploy.sh', '1');
-  r.sh('add', '.'); r.sh('commit', '-qm', 'init');
-  const out = r.run();
-  assert.deepStrictEqual(out.inventory, [
-    { entry: 'ops/', files: 1 },
-    { entry: 'src/', files: 4, areas: [{ entry: 'src/compliance/', files: 2 }, { entry: 'src/sync/', files: 1 }] },
-  ]);
-});
-
-test('bootstrap lists intent docs: README, agent files, briefs, ADRs, docs/', () => {
-  const r = repo();
-  for (const f of ['README.md', 'CLAUDE.md', 'AGENTS.md', 'docs/product-brief.md', 'docs/adr/0001-db.md',
-    'app/README.md', 'PRD.md', 'src/x.js', 'notes.txt']) r.write(f, 'x');
-  r.sh('add', '.'); r.sh('commit', '-qm', 'init');
-  const out = r.run();
-  assert.deepStrictEqual(out.intent_docs.sort(), ['AGENTS.md', 'CLAUDE.md', 'PRD.md', 'README.md', 'app/README.md',
-    'docs/adr/0001-db.md', 'docs/product-brief.md']);
+  assert.strictEqual(out.mode, 'no_tree');
+  assert.strictEqual(out.inventory, undefined);
+  assert.match(out.hint, /purpose-plant/);
 });
 
 test('review finds missing paths, empty nodes, unowned entries', () => {
@@ -111,6 +89,15 @@ test('--run-checks records a failing health check', () => {
   assert.strictEqual(out.health_checks[0].exit, 1);
 });
 
+test('review output carries generated_at, so a saved copy (view.cjs --checks) can tell how old it is', () => {
+  const r = repo();
+  r.write('purpose-tree.yaml', TREE); r.write('scripts/brief.js', '1');
+  r.sh('add', '.'); r.sh('commit', '-qm', 'init');
+  const before = Date.now() - 1000;
+  const t = Date.parse(r.run('--run-checks').generated_at);
+  assert.ok(t >= before && t <= Date.now() + 1000, 'generated_at is the time of this run');
+});
+
 test('stale: nodes unchanged for longer than --stale-days', () => {
   const r = repo();
   r.write('purpose-tree.yaml', TREE); r.write('scripts/brief.js', '1');
@@ -125,7 +112,7 @@ test('stale: nodes unchanged for longer than --stale-days', () => {
 
 test('pathTokens keeps real paths and drops routes, commands, slugs, emails, versions, globs', () => {
   const { pathTokens } = require(SCRIPT);
-  const toks = pathTokens('scripts/a.js; /api/timer /end JavanC/purpose-tree me@x.com v2.0.1 example.com src/*.js docs/ ~/other/x.md ~/proj/lib/y.ts core/p/{index,util}.js', 'proj');
+  const toks = pathTokens('scripts/a.js; /api/timer /end AdaC/purpose-tree me@x.com v2.0.1 example.com src/*.js docs/ ~/other/x.md ~/proj/lib/y.ts core/p/{index,util}.js', 'proj');
   assert.deepStrictEqual([...toks].sort(), ['core/p/index.js', 'core/p/util.js', 'docs/', 'lib/y.ts', 'scripts/a.js']);
 });
 
@@ -139,7 +126,7 @@ root:
     - id: news
       purpose: Know the news.
       realized_by:
-        - twitter.sh, scripts/real.js, /api/timer, JavanC/purpose-tree, scripts/gone.js
+        - twitter.sh, scripts/real.js, /api/timer, AdaC/purpose-tree, scripts/gone.js
 `);
   r.sh('add', '.'); r.sh('commit', '-qm', 'init');
   const out = r.run();
@@ -147,7 +134,7 @@ root:
   assert.deepStrictEqual(out.unowned, []);
 });
 
-test('unparseable tree → exit 4 with mode unparseable and bootstrap facts', () => {
+test('unparseable tree → exit 4 with mode unparseable and the inventory', () => {
   const r = repo();
   r.write('purpose-tree.yaml', 'root:\n  realized_by:\n    - {id: x}\n'); r.write('README.md', '# x');
   r.sh('add', '.'); r.sh('commit', '-qm', 'init');
@@ -284,7 +271,7 @@ version: "3.0"
 root:
   purpose: Root.
   confirmed:
-    by: Javan
+    by: Ada
     on: 2026-11-19
   realized_by:
     - id: brief
@@ -294,7 +281,7 @@ root:
     - id: export
       purpose: Data can leave the system.
       confirmed:
-        by: Javan
+        by: Ada
         on: 2026-11-19
       realized_by:
         - scripts/export.js
@@ -316,7 +303,7 @@ test('unconfirmed nodes are the first health fact, shallowest first; confirming 
   const out = r.run();
   assert.deepStrictEqual(Object.keys(out).slice(0, 3), ['mode', 'tree', 'unconfirmed']);
   assert.deepStrictEqual(out.unconfirmed, [{ id: 'brief', depth: 1, purpose: 'Know what matters each morning.' }]);
-  r.write('purpose-tree.yaml', CTREE.replace('      confirmed:\n        by: Javan\n        on: 2026-11-19\n', ''));
+  r.write('purpose-tree.yaml', CTREE.replace('      confirmed:\n        by: Ada\n        on: 2026-11-19\n', ''));
   const out2 = r.run();
   assert.deepStrictEqual(out2.unconfirmed.map((u) => u.id), ['brief', 'export']);
   assert.ok(out2.warnings.some((w) => /export: draft \(no confirmed\)/.test(w)));
@@ -375,7 +362,7 @@ test('--record: the same suggestion answered again updates its entry, other entr
 
 test('--record can also confirm nodes when the human said so', () => {
   const r = crepo();
-  const res = r.raw('--record', answersFile(r, { on: '2026-11-20', answers: [], confirm: [{ node: 'brief', by: 'Javan' }] }));
+  const res = r.raw('--record', answersFile(r, { on: '2026-11-20', answers: [], confirm: [{ node: 'brief', by: 'Ada' }] }));
   assert.strictEqual(res.code, 0, res.err);
   assert.strictEqual(JSON.parse(res.out).confirmed, 1);
   assert.deepStrictEqual(r.run().unconfirmed, []);
@@ -466,12 +453,12 @@ test('a failing check is reported failing without a negative run', () => {
 
 test('manual check: fresh vs overdue by last_run', () => {
   const day = (n) => new Date(Date.now() - n * 86400000).toISOString().slice(0, 10);
-  const fresh = status(`        kind: manual\n        owner: javan\n        last_run: ${day(3)}`);
+  const fresh = status(`        kind: manual\n        owner: ada\n        last_run: ${day(3)}`);
   assert.strictEqual(fresh.status, 'manual_ok');
-  assert.strictEqual(fresh.owner, 'javan');
-  const old = status(`        kind: manual\n        owner: javan\n        last_run: ${day(90)}`);
+  assert.strictEqual(fresh.owner, 'ada');
+  const old = status(`        kind: manual\n        owner: ada\n        last_run: ${day(90)}`);
   assert.strictEqual(old.status, 'manual_overdue');
-  const every = status(`        kind: manual\n        owner: javan\n        every_days: 2\n        last_run: ${day(3)}`);
+  const every = status(`        kind: manual\n        owner: ada\n        every_days: 2\n        last_run: ${day(3)}`);
   assert.strictEqual(every.status, 'manual_overdue');
 });
 
@@ -527,7 +514,7 @@ test('acceptance 4: continuity over target fails the check, within target passes
   assert.strictEqual(mk(1).status, 'ok');
 });
 
-// JAV-406: a node measured only by a stock number (0 is healthy) cannot tell "all done"
+// A node measured only by a stock number (0 is healthy) cannot tell "all done"
 // from "never started"; flag it.
 const STOCK_TREE = `version: "3.0"
 root:

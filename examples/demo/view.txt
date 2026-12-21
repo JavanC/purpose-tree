@@ -1,0 +1,14 @@
+tasks: ok 2026-12-01T10:00:00Z (24m ago) · checks: ok 2026-12-01T09:00:00Z (0d ago)
+root  [4]
+├── find_books  [1]
+│   ├── search_works  [1]  ok
+│   │       - T-12  Match titles with typos  active
+│   └── recommendations  planned
+├── reading_list  [2]  ok
+│       - T-15  Pick the sync conflict rule  waiting
+│       - T-16  Sync shelves to the tablet app  idle  due 2026-12-04
+└── safe_accounts  [1]
+    ├── login_works  ok
+    └── password_reset  [1]  failing
+            - T-21  Reset mail lands in spam  active
+not in the tree: T-30 (no purpose)

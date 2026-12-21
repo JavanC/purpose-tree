@@ -51,7 +51,7 @@ body:
       description: How can we reproduce this?
       placeholder: |
         1. Run `npx skills add JavanC/purpose-tree`
-        2. Run `purpose-sync` (or `node validate.cjs purpose-tree.yaml`)
+        2. Run `purpose-reconcile` (or `node validate.cjs purpose-tree.yaml`)
         3. See error...
   - type: textarea
     id: logs

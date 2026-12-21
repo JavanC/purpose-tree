@@ -32,11 +32,15 @@ is the release. The npm package `purpose-tree` carries the same `skills/` folder
 
 ## Project Structure
 
-- `skills/` — purpose-tree, purpose-sync, purpose-review; each has `SKILL.md`, `scripts/*.cjs`, `tests/`
+- `skills/` — 6 building blocks: purpose-tree, purpose-plant, purpose-work, purpose-decide, purpose-reconcile,
+  purpose-review; each has `SKILL.md`, `scripts/*.cjs`, `tests/`. Also 4 entries (`skills/pt-plant/`,
+  `pt-grow/`, `pt-tend/`, `pt-prune/`: a SKILL.md only, `disable-model-invocation: true`, that calls its block)
+  and the one-version alias `purpose-sync` (a stub that calls purpose-reconcile; deleted next version).
 - `docs/` — translated READMEs (`zh-TW`, `zh-CN`) and the private plans
 
 ## Key Design Decisions
 
 - **Zero dependencies** — Only Node.js stdlib
 - **Skill scripts are `.cjs`** — installed skills run inside host projects, some of which are ESM
-- **Skill names stay `purpose-tree`, `purpose-sync`, `purpose-review`** — no `pt-` prefix
+- **Blocks are named `purpose-*`; entries use the `pt-` prefix** (`/pt-plant`, `/pt-grow`, `/pt-tend`, `/pt-prune`).
+  The summary line prefix `purpose-sync:` is frozen (cross-project counts read it).

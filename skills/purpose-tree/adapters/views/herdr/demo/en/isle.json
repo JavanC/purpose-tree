@@ -1,0 +1,66 @@
+{
+  "sources": {
+    "tasks": {
+      "state": "ok",
+      "updated": "2026-12-19T00:45:00Z",
+      "age_minutes": 15
+    },
+    "checks": {
+      "state": "none"
+    }
+  },
+  "nodes": [
+    {
+      "id": "root",
+      "parent": null,
+      "depth": 0,
+      "purpose": "The mobile app opens in under two seconds.",
+      "status": "active",
+      "health": null,
+      "stale_health": false,
+      "awaiting_since": null,
+      "own": 2,
+      "total": 2,
+      "stale_work": false,
+      "collapsed": false,
+      "tasks": [
+        {
+          "id": "IS-7",
+          "title": "Load the home screen lazily",
+          "state": "active",
+          "due": null,
+          "url": "https://tracker.example.com/IS-7"
+        },
+        {
+          "id": "IS-9",
+          "title": "Drop support for old phones?",
+          "state": "waiting",
+          "due": "2026-12-22",
+          "url": "https://tracker.example.com/IS-9"
+        }
+      ]
+    }
+  ],
+  "unbound": [],
+  "draft_bound": [],
+  "hidden": 0,
+  "decisions": [
+    {
+      "id": "D-2",
+      "node": "root",
+      "task": "IS-9",
+      "asked": "2026-12-19",
+      "question": "Stop supporting phones older than five years?",
+      "options": [
+        {
+          "label": "Stop now",
+          "cost": "About 3% of users can no longer open the app"
+        },
+        {
+          "label": "Keep for one more year",
+          "cost": "The two-second goal stays out of reach on old phones"
+        }
+      ]
+    }
+  ]
+}

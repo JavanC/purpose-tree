@@ -1,0 +1,10 @@
+{
+  "updated": "2026-12-01T10:00:00Z",
+  "tasks": [
+    { "id": "T-12", "title": "Match titles with typos", "node": "search_works", "state": "active" },
+    { "id": "T-15", "title": "Pick the sync conflict rule", "node": "reading_list", "state": "waiting" },
+    { "id": "T-16", "title": "Sync shelves to the tablet app", "node": "reading_list", "state": "idle", "due": "2026-12-04" },
+    { "id": "T-21", "title": "Reset mail lands in spam", "node": "password_reset", "state": "active" },
+    { "id": "T-30", "title": "Dark mode", "state": "idle", "due": "2026-12-10" }
+  ]
+}

@@ -1,0 +1,402 @@
+'use strict';
+// Run: node --test skills/purpose-tree/tests/view.test.cjs
+// view.cjs: the tree and the work under each purpose at a glance. One block per tree_visible child.
+const test = require('node:test');
+const assert = require('node:assert');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const { execFileSync } = require('child_process');
+
+const VIEW = path.join(__dirname, '..', 'adapters', 'views', 'cli', 'view.cjs');
+const { buildView, render } = require(VIEW);
+
+const NOW = new Date('2026-12-18T12:00:00Z');
+const TREE = `version: "3.0"
+root:
+  id: root
+  purpose: Work is done well.
+  realized_by:
+    - id: login_works
+      purpose: Users can log in.
+      realized_by:
+        - id: retry_ok
+          purpose: A failed login is retried safely.
+        - id: errors_visible
+          purpose: Errors are seen.
+    - id: billing
+      purpose: Users are billed right.
+`;
+
+function repo({ tree = TREE, work, decisions, tasks, checks } = {}) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'purpose-view-'));
+  execFileSync('git', ['init', '-q'], { cwd: dir });
+  if (tree !== null) fs.writeFileSync(path.join(dir, 'purpose-tree.yaml'), tree);
+  if (work !== undefined) fs.writeFileSync(path.join(dir, 'purpose-tree.work.yaml'), work);
+  if (decisions !== undefined) fs.writeFileSync(path.join(dir, 'purpose-tree.decisions.yaml'), decisions);
+  const put = (name, v) => { if (v === undefined) return null; const f = path.join(dir, name); fs.writeFileSync(f, typeof v === 'string' ? v : JSON.stringify(v)); return f; };
+  const tasksFile = put('tasks.json', tasks);
+  const checksFile = put('checks.json', checks);
+  const view = (opts = {}) => buildView({ root: dir, now: NOW, tasksFile, checksFile, ...opts });
+  const cli = (args = []) => {
+    try { return { code: 0, out: execFileSync('node', [VIEW, ...args], { cwd: dir, stdio: 'pipe' }).toString() }; }
+    catch (e) { return { code: e.status, out: String(e.stdout), err: String(e.stderr) }; }
+  };
+  return { dir, tasksFile, checksFile, view, cli };
+}
+const fresh = (tasks) => ({ updated: '2026-12-18T11:50:00Z', tasks });
+const node = (v, id) => v.nodes.find((n) => n.id === id);
+const lineOf = (text, re) => text.split('\n').find((l) => re.test(l));
+
+// ---- tree lines ----------------------------------------------------------------------------
+// Each line up to its node or task id: the branch drawing, without counts, states or ages.
+const shape = (text) => text.split('\n').slice(1).filter((l) => l && !/^(not in the tree|\d+ unscheduled)/.test(l))
+  .map((l) => l.match(/^[│├└─ ]*(?:- )?\S+/)[0]);
+
+test('render draws the tree with branch lines; tasks hang under their purpose and keep the line to later siblings', () => {
+  const r = repo({ tasks: fresh([
+    { id: 'T-9', title: 'nine', node: 'login_works', state: 'active' },
+    { id: 'T-1', title: 'one', node: 'retry_ok', state: 'active' },
+    { id: 'T-2', title: 'two', node: 'billing', state: 'active' },
+  ]) });
+  assert.deepStrictEqual(shape(render(r.view())), [
+    'root',
+    '├── login_works',
+    '│   │   - T-9',
+    '│   ├── retry_ok',
+    '│   │       - T-1',
+    '│   └── errors_visible',
+    '└── billing',
+    '        - T-2',
+  ]);
+});
+
+test('render: --depth collapses a branch to one line (…), its tasks only counted; later siblings keep their branch', () => {
+  const r = repo({ tasks: fresh([
+    { id: 'T-1', title: 'one', node: 'retry_ok', state: 'active' },
+    { id: 'T-2', title: 'two', node: 'billing', state: 'active' },
+  ]) });
+  const text = render(r.view({ depth: 1 }));
+  assert.deepStrictEqual(shape(text), ['root', '├── login_works', '└── billing', '        - T-2']);
+  assert.match(lineOf(text, /login_works/), /\[1\].*…$/);
+});
+
+test('render: a subtree from --node starts without a branch line', () => {
+  const r = repo();
+  assert.deepStrictEqual(shape(render(r.view({ node: 'login_works' }))), ['login_works', '├── retry_ok', '└── errors_visible']);
+});
+
+// ---- work_state_glance ---------------------------------------------------------------------
+test('work_state_glance: active, waiting and idle tasks under one purpose are each distinguishable', () => {
+  const r = repo({ tasks: fresh([
+    { id: 'T-1', title: 'one', node: 'retry_ok', state: 'active' },
+    { id: 'T-2', title: 'two', node: 'retry_ok', state: 'waiting' },
+    { id: 'T-3', title: 'three', node: 'retry_ok', state: 'idle', due: '2026-12-20' },
+  ]) });
+  const v = r.view();
+  assert.deepStrictEqual(node(v, 'retry_ok').tasks.map((t) => [t.id, t.state]), [['T-1', 'active'], ['T-2', 'waiting'], ['T-3', 'idle']]);
+  const text = render(v);
+  const states = ['T-1', 'T-2', 'T-3'].map((id) => lineOf(text, new RegExp(`\\b${id}\\b`)).match(/\b(active|waiting|idle)\b/)[1]);
+  assert.deepStrictEqual(states, ['active', 'waiting', 'idle']);
+});
+
+test('work_state_glance: an open decision card on a task marks it waiting; an answered one does not', () => {
+  const r = repo({
+    tasks: fresh([{ id: 'T-1', node: 'retry_ok', state: 'active' }, { id: 'T-2', node: 'retry_ok', state: 'active' }]),
+    decisions: 'decisions:\n  - id: "D-1"\n    node: "retry_ok"\n    task: "T-1"\n    asked: "2026-12-18"\n    question: "q"\n    options:\n      - label: "a"\n        cost: "x"\n      - label: "b"\n        cost: "y"\n'
+      + '  - id: "D-2"\n    node: "retry_ok"\n    task: "T-2"\n    asked: "2026-12-18"\n    question: "q"\n    options:\n      - label: "a"\n        cost: "x"\n      - label: "b"\n        cost: "y"\n    answer: "a"\n    choice: "A"\n    answered: "2026-12-18"\n',
+  });
+  assert.deepStrictEqual(node(r.view(), 'retry_ok').tasks.map((t) => [t.id, t.state]), [['T-1', 'waiting'], ['T-2', 'active']]);
+  // The open card is in the json for views that draw cards (herdr); the answered one is not.
+  assert.deepStrictEqual(r.view().decisions, [{ id: 'D-1', node: 'retry_ok', task: 'T-1', asked: '2026-12-18', question: 'q', options: [{ label: 'a', cost: 'x' }, { label: 'b', cost: 'y' }] }]);
+  assert.deepStrictEqual(r.view({ node: 'billing' }).decisions, [], '--node keeps only cards under the shown nodes');
+  assert.deepStrictEqual(repo().view().decisions, [], 'no decisions file: an empty list');
+});
+
+test('work_state_glance: an open card with no id still marks its task waiting; it is left out of decisions[] (nothing to answer it by)', () => {
+  const r = repo({
+    tasks: fresh([{ id: 'T-1', node: 'retry_ok', state: 'active' }, { id: 'T-2', node: 'retry_ok', state: 'active' }]),
+    decisions: 'decisions:\n  - node: "retry_ok"\n    task: "T-1"\n    question: "q"\n',
+  });
+  assert.deepStrictEqual(node(r.view(), 'retry_ok').tasks.map((t) => [t.id, t.state]), [['T-1', 'waiting'], ['T-2', 'active']]);
+  assert.deepStrictEqual(r.view().decisions, []);
+});
+
+// ---- purpose_workload_glance ---------------------------------------------------------------
+const LOAD = fresh([
+  { id: 'T-1', node: 'retry_ok', state: 'active' },
+  { id: 'T-2', node: 'retry_ok', state: 'waiting' },
+  { id: 'T-3', node: 'errors_visible', state: 'active' },
+  { id: 'T-4', node: 'login_works', state: 'waiting' },
+  { id: 'T-5', node: 'billing', state: 'active' },
+]);
+
+test('purpose_workload_glance: a parent counts its whole subtree (non-zero fixture)', () => {
+  const v = repo({ tasks: LOAD }).view();
+  const counts = Object.fromEntries(v.nodes.map((n) => [n.id, [n.own, n.total]]));
+  assert.deepStrictEqual(counts, { root: [0, 5], login_works: [1, 4], retry_ok: [2, 2], errors_visible: [1, 1], billing: [1, 1] });
+});
+
+test('purpose_workload_glance: a collapsed parent (--depth) still shows its subtree total', () => {
+  const r = repo({ tasks: LOAD });
+  const v = r.view({ depth: 1 });
+  assert.deepStrictEqual(v.nodes.map((n) => n.id), ['root', 'login_works', 'billing']);
+  assert.strictEqual(node(v, 'login_works').total, 4);
+  assert.strictEqual(node(v, 'login_works').collapsed, true);
+  assert.match(lineOf(render(v), /login_works/), /\b4\b/);
+});
+
+// ---- purpose_health_visible ----------------------------------------------------------------
+const hc = (fields) => `      health_check:\n${Object.entries(fields).map(([k, v]) => `        ${k}: ${v}`).join('\n')}\n`;
+const cmd = (c, fw) => hc(fw ? { command: JSON.stringify(c), fails_when: JSON.stringify(fw) } : { command: JSON.stringify(c) });
+const manual = (last) => hc({ kind: 'manual', owner: 'Ann', every_days: 30, last_run: last });
+const HEALTH_TREE = `version: "3.0"
+root:
+  id: root
+  purpose: r.
+  realized_by:
+    - id: n_ok
+      purpose: a.
+${cmd('true', 'X=1')}    - id: n_failing
+      purpose: a.
+${cmd('false', 'X=1')}    - id: n_false_green
+      purpose: a.
+${cmd('true', 'X=1')}    - id: n_no_check
+      purpose: a.
+${cmd('true')}    - id: n_negative_error
+      purpose: a.
+${cmd('true', 'touch x')}    - id: n_manual_ok
+      purpose: a.
+${manual('2026-12-10')}    - id: n_manual_overdue
+      purpose: a.
+${manual('2026-10-01')}    - id: n_paused
+      purpose: a.
+      status: paused
+      paused_reason: waiting.
+    - id: n_planned
+      purpose: a.
+      status: planned
+      paused_reason: later.
+    - id: n_awaiting
+      purpose: a.
+`;
+const CHECKS = { generated_at: '2026-12-18T11:00:00Z', health_checks: [
+  { id: 'n_ok', kind: 'command', status: 'ok' },
+  { id: 'n_failing', kind: 'command', status: 'failing' },
+  { id: 'n_false_green', kind: 'command', status: 'false_green' },
+  { id: 'n_no_check', kind: 'command', status: 'no_check' },
+  { id: 'n_negative_error', kind: 'command', status: 'negative_error' },
+] };
+
+test('purpose_health_visible: every check result, status and awaiting_check renders differently', () => {
+  const r = repo({ tree: HEALTH_TREE, checks: CHECKS, work: 'awaiting_check:\n  - node: n_awaiting\n    since: 2026-12-17\n' });
+  const v = r.view();
+  const want = { n_ok: 'ok', n_failing: 'failing', n_false_green: 'false_green', n_no_check: 'no_check', n_negative_error: 'negative_error',
+    n_manual_ok: 'manual_ok', n_manual_overdue: 'manual_overdue', n_paused: 'paused', n_planned: 'planned' };
+  for (const [id, s] of Object.entries(want)) assert.strictEqual(node(v, id).health, s, id);
+  assert.strictEqual(node(v, 'n_awaiting').awaiting_since, '2026-12-17');
+  const text = render(v);
+  const marks = Object.keys(want).concat('n_awaiting').map((id) => lineOf(text, new RegExp(`\\b${id}\\b`)).replace(new RegExp(`.*\\b${id}\\b`), '').trim());
+  assert.strictEqual(new Set(marks).size, marks.length, `each node renders differently: ${JSON.stringify(marks)}`);
+  for (const m of marks) assert.ok(m, 'no empty mark');
+});
+
+test('purpose_health_visible: a command check missing from the checks file is not_run, never ok', () => {
+  const r = repo({ tree: HEALTH_TREE, checks: { generated_at: '2026-12-18T11:00:00Z', health_checks: [] } });
+  assert.strictEqual(node(r.view(), 'n_ok').health, 'not_run');
+  assert.strictEqual(node(repo({ tree: HEALTH_TREE }).view(), 'n_ok').health, 'not_run');
+});
+
+// ---- stale_data_flagged --------------------------------------------------------------------
+test('stale_data_flagged: an old tasks file flags work state and counts; an old checks file flags results', () => {
+  const r = repo({ tree: HEALTH_TREE,
+    tasks: { updated: '2026-12-18T09:00:00Z', tasks: [{ id: 'T-1', node: 'n_ok', state: 'active' }] },
+    checks: { ...CHECKS, generated_at: '2026-12-01T00:00:00Z' } });
+  const v = r.view();
+  assert.strictEqual(v.sources.tasks.state, 'stale');
+  assert.strictEqual(v.sources.checks.state, 'stale');
+  const n = node(v, 'n_ok');
+  assert.strictEqual(n.stale_work, true);
+  assert.strictEqual(n.stale_health, true);
+  const text = render(v);
+  assert.match(lineOf(text, /\bn_ok\b/), /stale/);
+  assert.match(lineOf(text, /\bT-1\b/), /stale/);
+  assert.match(text.split('\n')[0], /tasks: stale/);
+});
+
+test('stale_data_flagged: a broken tasks file and a broken checks file are flagged, never shown as fresh', () => {
+  const r = repo({ tree: HEALTH_TREE, tasks: '{not json', checks: '{"health_checks": 3}' });
+  const v = r.view();
+  assert.strictEqual(v.sources.tasks.state, 'broken');
+  assert.strictEqual(v.sources.checks.state, 'broken');
+  assert.strictEqual(node(v, 'n_ok').stale_work, true);
+  assert.strictEqual(node(v, 'n_ok').health, 'unknown');
+  assert.strictEqual(node(v, 'n_ok').stale_health, true);
+  const text = render(v);
+  assert.match(text, /tasks: broken/);
+  assert.match(text, /checks: broken/);
+  assert.match(lineOf(text, /\broot\b/), /stale/);
+});
+
+test('stale_data_flagged: a tasks file without an updated time counts as stale; a bad task makes it broken', () => {
+  assert.strictEqual(repo({ tasks: { tasks: [] } }).view().sources.tasks.state, 'stale');
+  assert.strictEqual(repo({ tasks: fresh([{ id: 'T-1', node: 'retry_ok', state: 'running' }]) }).view().sources.tasks.state, 'broken');
+  assert.strictEqual(repo({ tasks: fresh([{ id: 'T-1', node: 'retry_ok', state: 'idle', url: 'file:///etc/passwd' }]) }).view().sources.tasks.state, 'broken');
+});
+
+test('stale_data_flagged: a checks file without generated_at is stale, even with a fresh mtime (review R1)', () => {
+  const r = repo({ tree: HEALTH_TREE, checks: { health_checks: CHECKS.health_checks } });
+  const v = r.view();
+  assert.strictEqual(v.sources.checks.state, 'stale');
+  assert.strictEqual(node(v, 'n_ok').health, 'ok');
+  assert.strictEqual(node(v, 'n_ok').stale_health, true);
+});
+
+test('stale_data_flagged: a command check missing from a stale checks file is not_run and marked stale (review R3)', () => {
+  const v = repo({ tree: HEALTH_TREE, checks: { generated_at: '2026-12-01T00:00:00Z', health_checks: [] } }).view();
+  assert.strictEqual(node(v, 'n_ok').health, 'not_run');
+  assert.strictEqual(node(v, 'n_ok').stale_health, true);
+  assert.match(lineOf(render(v), /\bn_ok\b/), /not_run stale/);
+});
+
+test('stale_data_flagged (control): fresh files are not flagged', () => {
+  const v = repo({ tree: HEALTH_TREE, tasks: fresh([{ id: 'T-1', node: 'n_ok', state: 'active' }]), checks: CHECKS }).view();
+  assert.strictEqual(v.sources.tasks.state, 'ok');
+  assert.strictEqual(v.sources.checks.state, 'ok');
+  assert.doesNotMatch(render(v), /stale|broken/);
+});
+
+// ---- purpose_to_work_link ------------------------------------------------------------------
+test('purpose_to_work_link: every node with tasks lists them with their link; --node shows one subtree', () => {
+  const r = repo({ tasks: fresh([
+    { id: 'T-1', title: 'retry', node: 'retry_ok', state: 'active', url: 'https://example.test/T-1' },
+    { id: 'T-5', title: 'bill', node: 'billing', state: 'waiting', url: 'https://example.test/T-5' },
+  ]) });
+  const v = r.view();
+  const withTasks = v.nodes.filter((n) => n.tasks.length);
+  assert.deepStrictEqual(withTasks.map((n) => n.id), ['retry_ok', 'billing']);
+  const text = render(v);
+  for (const id of ['T-1', 'T-5']) assert.match(lineOf(text, new RegExp(`\\b${id}\\b`)), new RegExp(`https://example\\.test/${id}`));
+  const one = r.view({ node: 'login_works' });
+  assert.deepStrictEqual(one.nodes.map((n) => n.id), ['login_works', 'retry_ok', 'errors_visible']);
+  assert.deepStrictEqual(node(one, 'retry_ok').tasks.map((t) => t.id), ['T-1']);
+});
+
+test('purpose_to_work_link: tasks bound through purpose-tree.work.yaml show under their node without a task source', () => {
+  const r = repo({ work: 'intake:\n  - id: "g1"\n    chose: "retry_ok"\n    tasks:\n      - "T-7"\n      - "T-8"\ndone:\n  - task: "T-8"\n    node: "retry_ok"\n    on: 2026-12-18\n' });
+  const v = r.view({ all: true });
+  assert.deepStrictEqual(node(v, 'retry_ok').tasks.map((t) => [t.id, t.state]), [['T-7', 'idle']]);
+});
+
+test('a task done in purpose-tree.work.yaml is not open work, even while the task source still lists it active (review R2)', () => {
+  const r = repo({
+    tasks: fresh([{ id: 'T-7', node: 'retry_ok', state: 'active' }, { id: 'T-9', node: 'retry_ok', state: 'active' }]),
+    work: 'intake:\n  - id: "g1"\n    chose: "retry_ok"\n    tasks:\n      - "T-7"\ndone:\n  - task: "T-7"\n    node: "retry_ok"\n    on: 2026-12-18\nawaiting_check:\n  - node: retry_ok\n    since: 2026-12-18\n',
+  });
+  const n = node(r.view({ all: true }), 'retry_ok');
+  assert.deepStrictEqual(n.tasks.map((t) => t.id), ['T-9']);
+  assert.strictEqual(n.total, 1);
+  assert.strictEqual(n.awaiting_since, '2026-12-18');
+});
+
+// ---- view_fits_attention -------------------------------------------------------------------
+const MIXED = fresh([
+  { id: 'T-1', node: 'retry_ok', state: 'active' },
+  { id: 'T-2', node: 'retry_ok', state: 'idle' },
+  { id: 'T-3', node: 'retry_ok', state: 'idle', due: '2026-12-21' },
+  { id: 'T-4', node: 'billing', state: 'idle' },
+  { id: 'T-5', node: 'billing', state: 'done' },
+]);
+
+test('view_fits_attention: unscheduled idle tasks are not listed or counted by default', () => {
+  const v = repo({ tasks: MIXED }).view();
+  assert.deepStrictEqual(node(v, 'retry_ok').tasks.map((t) => t.id), ['T-1', 'T-3']);
+  assert.strictEqual(node(v, 'root').total, 2);
+  assert.strictEqual(v.hidden, 2);
+  assert.match(render(v), /2 unscheduled hidden \(--all\)/);
+});
+
+test('view_fits_attention: --all lists them, and every count equals the tasks listed', () => {
+  const v = repo({ tasks: MIXED }).view({ all: true });
+  assert.strictEqual(v.hidden, 0);
+  const listed = (id) => { const n = node(v, id); return n.tasks.length + v.nodes.filter((c) => c.parent === id).reduce((s, c) => s + listed(c.id), 0); };
+  for (const n of v.nodes) assert.strictEqual(n.total, listed(n.id), n.id);
+  assert.strictEqual(node(v, 'root').total, 4, 'done tasks are not work to attend to');
+});
+
+// A task bound to a drafted purpose (draft:<slug>, waiting in the pending file for review) is bound:
+// it is listed apart from unbound work, never as "not in the tree".
+test('draft-bound tasks are listed as bound to a draft, not as not in the tree', () => {
+  const v = repo({ tasks: fresh([
+    { id: 'T-1', node: 'retry_ok', state: 'active' },
+    { id: 'T-4', node: 'draft:retry_safely', state: 'active' },
+    { id: 'T-3', state: 'waiting' },
+  ]) }).view();
+  assert.deepStrictEqual(v.unbound.map((t) => t.id), ['T-3']);
+  assert.deepStrictEqual(v.draft_bound.map((t) => [t.id, t.node]), [['T-4', 'draft:retry_safely']]);
+  assert.strictEqual(node(v, 'root').total, 1, 'a draft is not a purpose in the tree yet');
+  const text = render(v);
+  assert.match(text, /bound to a draft purpose: T-4 \(draft:retry_safely\)/);
+  assert.match(text, /not in the tree: T-3 \(no purpose\)/);
+  assert.doesNotMatch(text, /not in the tree:.*T-4/);
+});
+
+// ---- unbound tasks are surfaced, not dropped ----------------------------------------------
+test('tasks whose node is missing or not in the tree are listed apart, not counted under any purpose', () => {
+  const v = repo({ tasks: fresh([
+    { id: 'T-1', node: 'retry_ok', state: 'active' },
+    { id: 'T-2', node: 'gone', state: 'active' },
+    { id: 'T-3', state: 'waiting' },
+  ]) }).view();
+  assert.deepStrictEqual(v.unbound.map((t) => [t.id, t.node || null]), [['T-2', 'gone'], ['T-3', null]]);
+  assert.strictEqual(node(v, 'root').total, 1);
+  assert.match(render(v), /not in the tree: T-2 \(gone\), T-3 \(no purpose\)/);
+});
+
+// ---- the task source written by a tracker poller (purpose doc, schema 1) --------------------
+test('reads a purpose doc (schema 1) as a task source; needs_decision, or an older needs_<name>, means waiting', () => {
+  const doc = { schema: 1, updated: '2026-12-18T19:55:00+08:00', nodes: [
+    { id: 'retry_ok', tickets: [
+      { id: 'PT-1', title: 'a', state_type: 'started', url: 'https://linear.app/x/PT-1', needs_decision: false, due: null },
+      { id: 'PT-2', title: 'b', state_type: 'backlog', url: 'https://linear.app/x/PT-2', needs_decision: true, due: null },
+      { id: 'PT-3', title: 'c', state_type: 'completed', url: 'https://linear.app/x/PT-3', needs_decision: false, due: null },
+      { id: 'PT-4', title: 'd', state_type: 'backlog', url: 'https://linear.app/x/PT-4', needs_ada: true, due: null },
+      { id: 'PT-5', title: 'e', state_type: 'started', url: 'https://linear.app/x/PT-5', needs_ada: false, due: null },
+    ] },
+  ], needs_review: { unlabeled: [{ id: 'PT-9', title: 'z', state_type: 'started' }], unknown_node: [{ id: 'PT-8', title: 'y', state_type: 'started', node: 'gone' }], new_purpose: [], mismatch: [] } };
+  const v = repo({ tasks: doc }).view();
+  assert.strictEqual(v.sources.tasks.state, 'ok');
+  assert.deepStrictEqual(node(v, 'retry_ok').tasks.map((t) => [t.id, t.state]), [['PT-1', 'active'], ['PT-2', 'waiting'], ['PT-4', 'waiting'], ['PT-5', 'active']]);
+  assert.deepStrictEqual(v.unbound.map((t) => t.id).sort(), ['PT-8', 'PT-9']);
+});
+
+test('purpose doc adapter: canceled and duplicate are closed, unstarted and triage idle, an unknown state_type breaks the source (review R4)', () => {
+  const doc = (types) => ({ schema: 1, updated: '2026-12-18T11:55:00Z', nodes: [{ id: 'retry_ok', tickets: types.map((s, i) => ({ id: `J-${i}`, title: s, state_type: s, due: '2026-12-19' })) }] });
+  const v = repo({ tasks: doc(['canceled', 'duplicate', 'unstarted', 'triage', 'backlog', 'started']) }).view({ all: true });
+  assert.deepStrictEqual(node(v, 'retry_ok').tasks.map((t) => [t.title, t.state]), [['unstarted', 'idle'], ['triage', 'idle'], ['backlog', 'idle'], ['started', 'active']]);
+  const bad = repo({ tasks: doc(['in_review']) }).view();
+  assert.strictEqual(bad.sources.tasks.state, 'broken');
+  assert.match(bad.sources.tasks.error, /in_review/);
+});
+
+// ---- CLI ------------------------------------------------------------------------------------
+test('CLI: no tree → exit 2 and no output; unparseable → exit 4; --json prints the view', () => {
+  const none = repo({ tree: null }).cli();
+  assert.strictEqual(none.code, 2);
+  assert.strictEqual(none.out, '');
+  assert.strictEqual(repo({ tree: 'root: [\n' }).cli().code, 4);
+  const ok = repo().cli(['--json']);
+  assert.strictEqual(ok.code, 0, ok.err);
+  assert.deepStrictEqual(JSON.parse(ok.out).nodes.map((n) => n.id), ['root', 'login_works', 'retry_ok', 'errors_visible', 'billing']);
+  assert.strictEqual(repo().cli(['--node', 'nope']).code, 1);
+  assert.strictEqual(repo().cli(['--bogus']).code, 1);
+});
+
+test('CLI: --tasks path is read relative to where the command runs, not the repo root', () => {
+  const r = repo();
+  const sub = path.join(r.dir, 'sub');
+  fs.mkdirSync(sub);
+  fs.writeFileSync(path.join(sub, 't.json'), JSON.stringify(fresh([{ id: 'T-1', node: 'billing', state: 'active', due: '2026-12-19' }])));
+  const out = execFileSync('node', [VIEW, '--tasks', 't.json', '--json'], { cwd: sub }).toString();
+  assert.deepStrictEqual(JSON.parse(out).nodes.find((n) => n.id === 'billing').tasks.map((t) => t.id), ['T-1']);
+});

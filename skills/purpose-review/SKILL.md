@@ -1,13 +1,13 @@
 ---
 name: purpose-review
-description: Build a purpose tree for a project that has none, or review an existing one as a whole — tree-wide gaps, implementations that no longer exist, stale nodes, failing health checks. Use only when the human asks to build, bootstrap, or review the purpose tree (e.g. "build a purpose tree", "review the tree").
+description: Review a project's existing purpose tree as a whole — tree-wide gaps, implementations that no longer exist, stale nodes, failing health checks. Use only when the human asks to review the purpose tree (e.g. "review the tree"). Building a tree that does not exist yet is purpose-plant; if asked to build one, hand over to it.
 ---
 
-Build or review a project's purpose tree. Uses the [purpose-tree](../purpose-tree/SKILL.md)
+Review a project's purpose tree. Uses the [purpose-tree](../purpose-tree/SKILL.md)
 method; read it first. Runs only when the human asks — it may change purposes, so the
 human must be present.
 
-Session-end checks belong to `purpose-sync`. This skill covers what a single session
+Session-end checks belong to `purpose-reconcile`. This skill covers what a single session
 cannot see.
 
 ## Step 1 — Collect facts
@@ -20,66 +20,22 @@ node <this-skill>/scripts/review.cjs --run-checks
 project's own commands; if any looks destructive, run without the flag and ask first.
 The output's `mode` decides the next step.
 
-## Bootstrap (`mode: bootstrap` — no tree yet)
+To look at one node only (for example `/pt-prune` after deleting or merging it), run
+`review.cjs --node <id>`. It prints that node's facts (`mode: node`), never runs checks and
+leaves `awaiting_check` alone. An id that is not in the tree exits 1.
 
-The AI may **draft** the root and first layer, labeled by source. The human confirms
-every line; until then a node is a draft (no `confirmed`). Do not open with "Why does this project exist?" when the repo has material
-to draft from.
+## No tree (`mode: no_tree`)
 
-1. **Read first.** Read every file in `intent_docs` (README, CLAUDE.md/AGENTS.md, product
-   brief, ADRs, docs/) and the full `inventory`, including each entry's `areas` (one level
-   deeper, e.g. `src/compliance/`). Every area must end up under a purpose or a gap line.
-2. **Draft the root and first layer together.** Root = one sentence of *why*. First layer =
-   3–6 purposes that serve the root, each with the inventory entries/areas that realize it.
-   Every line carries its source: `(from doc: README.md:3)` or `(inferred from code: src/sync/)`.
-3. **Self-check the draft before showing it.** Fix, don't just note:
-   - **Means as purposes.** A proposed purpose that names a tool, product, platform, or
-     file ("iOS app + Supabase", "subscription", "the CLI") is a means: move it into the
-     `realized_by` of the purpose it serves.
-   - **Sibling overlap.** Two siblings that would be satisfied by the same work are one
-     purpose: merge them.
-   - **Mixed root.** If the root sentence also carries origin story, constraints, or
-     targets, split them out: constraints/targets → `metrics` or children; background →
-     `status_note`. The root keeps only the why.
-   - **Coverage.** Inventory areas that fit no purpose go under a **gap** line, not into an
-     invented purpose.
-4. **Ask what code cannot show.** If any draft line is inferred from code, add direct
-   questions for what code cannot reveal: profit or revenue goal, the owner's own use,
-   community or audience, purposes not built yet.
-5. Show root + first layer + gaps + questions as **one numbered list** and ask once:
-   "Accept all? (or e.g. 'reject 2', '3: reword to …')". Unanswered items count as rejected.
-   A rejected or unanswered root means no tree yet: ask for the root in one sentence.
-6. Write `purpose-tree.yaml` from the [template](../purpose-tree/templates/purpose-tree.yaml)
-   with the accepted nodes, set `last_synced:` to the current `HEAD`, and validate. Give each
-   accepted node `confirmed` with `confirm.cjs --by <the human>`; give each drafted line a
-   `source:` list instead of a comment.
-   Do not draft deeper levels now; a later full review grows them (purpose-structure pass).
-   `purpose-sync` never adds purposes.
-
-**Nobody to ask?** If no human can answer in this session (you were dispatched by another
-agent, or the run is non-interactive), still write the tree: the drafted root and first
-layer as drafts, with `source:` and no `confirmed`. Put the numbered questions and gap lines
-of step 5 in the pending file instead of asking:
-
-```bash
-echo '{"items":[{"kind":"question","text":"Is the root: \"...\"?"}, {"kind":"draft","node":"sync","text":"..."}]}' \
-  | node <purpose-tree-skill>/scripts/pending.cjs --source bootstrap
-```
-
-Commit both files and report. A later session with a human asks the questions from the file,
-confirms the nodes they accept, and clears the file.
-
-**Empty or near-empty repo** (no intent docs and almost no inventory): there is nothing to
-draft from. Ask exactly one question — "Why does this project exist? (one sentence)" —
-use the answer as the root, then continue from step 2 for the first layer.
+There is nothing to review. Building a tree is `purpose-plant`: Call the Skill tool for
+purpose-plant, and stop here. (This skill used to hold the bootstrap; the hand-over stays for one version.)
 
 ## Unparseable tree (`mode: unparseable` — exit 4)
 
 The tree file exists but cannot be read; `error` says why. Show one numbered list:
 first the error (if it is a small fix, such as a tab or a `{...}` mapping, propose that fix),
-then the offer to rebuild the tree through Bootstrap, reading the old file as one more
-intent doc. Ask once. On rebuild, rename the old file to `<name>.old` first — never delete
-it — then follow Bootstrap with the `intent_docs` and `inventory` in this output.
+then the offer to rebuild the tree with `purpose-plant`. Ask once. On yes, Call the Skill tool
+for purpose-plant and do not rename the file yourself: its `rebuild` mode renames the old file to
+`<name>.old`, reads it as one more intent doc and builds from there.
 
 ## Full review (`mode: review`)
 
@@ -88,18 +44,20 @@ Turn the facts into items. Skip anything with nothing to say.
 | Fact | Item |
 |---|---|
 | `unconfirmed` (always first) | Nodes no human has confirmed, shallowest first. One item: list them and ask which to confirm; an answer "confirm" is recorded with `--record` (`confirm`). Shown every run, so drafts do not sit quietly. |
-| `pending` | Items an earlier run left in `purpose-tree.pending.yaml`: show their `text` as asked, with the other items, then clear the file once answered. |
-| `changes_since_synced` | The diff since `last_synced` (noise left out: sync_ignore, lockfiles, tests, docs). Use it as evidence: `unmatched` paths and `moved_or_deleted` become gap and `realized_by` items. `over_limit` means the tree is far behind: say so. `null` when purpose-sync is not installed. |
+| `pending` | Items an earlier run left in `purpose-tree.pending.yaml`: show their `text` as asked, with the other items, then clear the file once answered (`pending.cjs --clear`). A `source: work` draft (`slug`, `parent`) is a proposed new purpose: ask it as its own question, "accept all" does not cover it. Accepted: write the node under `parent`, confirm it. Accepted or rejected: `pending.cjs --clear --resolve <slug>`. Unanswered: leave it; it is not a rejection. |
+| `changes_since_synced` | The diff since `last_synced` (noise left out: sync_ignore, lockfiles, tests, docs). Use it as evidence: `unmatched` paths and `moved_or_deleted` become gap and `realized_by` items. `over_limit` means the tree is far behind: say so. `null` when purpose-reconcile is not installed. |
 | `problems` | Fix proposal for each validation error. |
 | `missing_paths` | The implementation is gone: update `realized_by`, or flag the node as a gap. |
 | `nodes_without_implementation` | Gap: build something, mark it `planned` with a `paused_reason`, or delete the purpose. |
 | `coarse_implementations` | One directory realizes a node but holds 3+ feature areas. Look at whether the areas serve different whys; if they all serve this purpose, say nothing. Not by itself a reason to split. Any other item about the same node joins this one. |
+| `stock_only` | Risk: every metric of the node is a stock number (healthy at 0). 0 means both "done" and "never started". Propose a flow metric (what happened per day or week) with its own `fails_when`; if the node has a `health_check`, say whether it would fail when nothing was done. |
 | `unowned` | Gap: which purpose does this serve? If none, should it exist? An entry with `noted_by` is already named in those nodes' `status_note` or `paused_reason`: read the note first. If it records a decision, raise nothing; raise it only if the note is out of date or the decision was never carried out. |
 | `stale` (paused/planned) | Resume, keep with an updated reason, or delete. Skip it if `reviewed` has a `stale` entry without `reask`. |
 | `stale` (active) | Is this purpose still true? Skip it if `reviewed` has a `stale` entry without `reask`. |
 | `health_checks` with `status: failing` | The purpose is not being met, or the check is wrong. Say which you think. |
 | `status: false_green` | The check exits 0 even with its `fails_when` applied. It judges nothing: propose a check that would fail, or a better `fails_when`. |
 | `status: no_check` | The node claims a `health_check` without `fails_when`. It counts as no check: propose a `fails_when`, `kind: manual`, or move it to `tests`. |
+| `awaiting` (key present) | What `purpose-work` left to verify, from `purpose-tree.work.yaml`. `checked` entries were covered by `health_checks` above (read their `status`). `no_check` entries are a **gap**: the node has no `health_check`, so nothing can say whether the work helped; propose one (`fails_when`, or `kind: manual`). `unknown_node` entries name a node that is not in the tree: ask whether it was renamed or deleted, then fix the work file. A `manual_before_work` status means the manual check was last run before the work: it is not cleared; ask the `owner` to run it. With `--run-checks`, `cleared` lists the nodes whose entries were removed: they were run once, so report them now. |
 | `status: negative_error` | The `fails_when` itself failed or timed out. Fix it. |
 | `status: manual_overdue` | A manual check is older than its `every_days`. Ask the `owner` to run it and update `last_run`. |
 | `status: ok` / `manual_ok` | Nothing to raise. |
@@ -186,13 +144,13 @@ repeats".
    {"on": "2026-10-29",
     "answers": [{"node": "poller", "kind": "better_means", "said": "replace the hourly poll with a webhook",
                  "answer": "declined", "evidence": "scripts/poll.js, 4 fixes in 30 days"}],
-    "confirm": [{"node": "sync", "by": "Javan"}]}
+    "confirm": [{"node": "sync", "by": "Ada"}]}
    ```
 
    `answer` is `declined` (rejected or unanswered), `kept` or `accepted`. An entry for the
    same `kind` and `said` is updated, not duplicated. `confirm` lists nodes the human said
    yes to. It writes the tree, checks it stays valid and writes nothing otherwise. Health
-   facts and held items are not recorded, except a `stale` answer: record it as
+   facts and held items are not recorded, except a `stale` answer (and a `delete` answer: record it as `kind: delete` on the **parent** of the deleted node, because `reviewed` needs a node that still exists): record it as
    `kind: stale`, so the node is asked again only after the stale threshold.
 3. Validate. Never leave an invalid tree:
 
@@ -203,7 +161,7 @@ repeats".
 4. End with one line:
 
    ```
-   purpose-review: mode=<bootstrap|review> items=<N> accepted=<N> rejected=<N>
+   purpose-review: mode=<review> items=<N> accepted=<N> rejected=<N>
    ```
 
 **Nobody to ask?** Do not ask and do not apply. Put each item you would have shown in

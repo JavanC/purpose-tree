@@ -204,7 +204,7 @@ const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const DATE = { test: (s) => DATE_RE.test(s) && new Date(s + 'T00:00:00Z').toISOString().slice(0, 10) === s };
 const text = (x) => (typeof x === 'string' || typeof x === 'number' ? String(x).trim() : '');
 // reviewed: one entry per suggestion item shown about the node, with the human's answer.
-const REVIEWED_KINDS = new Set(['better_means', 'ticket', 'repeated_work', 'grow_children', 'split', 'merge', 'stale']);
+const REVIEWED_KINDS = new Set(['better_means', 'ticket', 'repeated_work', 'grow_children', 'split', 'merge', 'stale', 'delete']);
 const REVIEWED_ANSWERS = new Set(['declined', 'kept', 'accepted']);
 const REVIEWED_KEYS = new Set(['kind', 'said', 'answer', 'on', 'evidence']);
 const STATUSES = new Set(['active', 'paused', 'planned']);

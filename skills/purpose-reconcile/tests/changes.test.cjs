@@ -1,5 +1,5 @@
 'use strict';
-// Run: node --test skills/purpose-sync/tests/changes.test.cjs
+// Run: node --test skills/purpose-reconcile/tests/changes.test.cjs
 const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('fs');
@@ -10,7 +10,7 @@ const { execFileSync } = require('child_process');
 const SCRIPT = path.join(__dirname, '..', 'scripts', 'changes.cjs');
 
 function repo() {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'purpose-sync-'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'purpose-reconcile-'));
   const sh = (...a) => execFileSync('git', a, { cwd: dir, stdio: 'pipe' }).toString().trim();
   sh('init', '-q');
   sh('config', 'user.email', 't@example.com');
@@ -176,7 +176,7 @@ test('unparseable tree → exit 4; not a git repo → exit 3', () => {
   r.write('purpose-tree.yaml', '---\nroot:\n\tpurpose: tabbed\n');
   r.sh('add', '.'); r.sh('commit', '-qm', 'init');
   assert.strictEqual(r.run().code, 4);
-  const plain = fs.mkdtempSync(path.join(os.tmpdir(), 'purpose-sync-nogit-'));
+  const plain = fs.mkdtempSync(path.join(os.tmpdir(), 'purpose-reconcile-nogit-'));
   let code = 0;
   try { execFileSync('node', [SCRIPT], { cwd: plain, stdio: 'pipe' }); } catch (e) { code = e.status; }
   assert.strictEqual(code, 3);
@@ -209,13 +209,13 @@ test('coarse: a new subdirectory reached only by a dir prefix is marked', () => 
   const r = repo();
   r.write('purpose-tree.yaml', COARSE_TREE); r.write('scripts/analysis/old/a.js', '1'); r.write('scripts/analysis/top.js', '1');
   r.sh('add', '.'); r.sh('commit', '-qm', 'init');
-  r.write('scripts/analysis/rhQuoteGap/gap.js', 'new'); r.sh('add', '.'); r.sh('commit', '-qm', 'new area');
+  r.write('scripts/analysis/newArea/gap.js', 'new'); r.sh('add', '.'); r.sh('commit', '-qm', 'new area');
   r.write('scripts/analysis/old/a.js', '2');   // existing subdir → not coarse
   r.write('scripts/analysis/top.js', '2');     // directly in the dir → not coarse
   const by = Object.fromEntries(r.run().out.changes.map((c) => [c.path, c]));
-  assert.strictEqual(by['scripts/analysis/rhQuoteGap/gap.js'].match, 'coarse');
-  assert.strictEqual(by['scripts/analysis/rhQuoteGap/gap.js'].subdir, 'scripts/analysis/rhQuoteGap/');
-  assert.deepStrictEqual(by['scripts/analysis/rhQuoteGap/gap.js'].nodes, ['analysis']);
+  assert.strictEqual(by['scripts/analysis/newArea/gap.js'].match, 'coarse');
+  assert.strictEqual(by['scripts/analysis/newArea/gap.js'].subdir, 'scripts/analysis/newArea/');
+  assert.deepStrictEqual(by['scripts/analysis/newArea/gap.js'].nodes, ['analysis']);
   assert.strictEqual(by['scripts/analysis/old/a.js'].match, undefined);
   assert.strictEqual(by['scripts/analysis/top.js'].match, undefined);
 });
@@ -342,4 +342,15 @@ test('session view: an unknown --session-base is a setup problem (exit 3)', () =
   const r = repo();
   r.write('purpose-tree.yaml', TREE); r.sh('add', '.'); r.sh('commit', '-qm', 'init');
   assert.strictEqual(runWith(r.dir, ['--session-base', 'nope']).code, 3);
+});
+
+test('the work record and the pending file are not changes that need a purpose', () => {
+  const r = repo();
+  r.write('purpose-tree.yaml', TREE);
+  r.sh('add', '.'); r.sh('commit', '-qm', 'init');
+  r.write('purpose-tree.work.yaml', 'intake: []\n');
+  r.write('purpose-tree.pending.yaml', 'items: []\n');
+  r.write('scripts/export.js', 'new');
+  const { out } = r.run();
+  assert.deepStrictEqual(out.unmatched, ['scripts/']);
 });

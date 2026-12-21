@@ -2,40 +2,90 @@
 
 # 🌳 Purpose Tree
 
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
-[![Node.js](https://img.shields.io/badge/Node.js-18+-green)](https://nodejs.org)
-[![agentskills.io](https://img.shields.io/badge/agentskills.io-compatible-purple)](https://agentskills.io)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT) [![Node.js](https://img.shields.io/badge/Node.js-18+-green)](https://nodejs.org) [![agentskills.io](https://img.shields.io/badge/agentskills.io-compatible-purple)](https://agentskills.io)
 
-**Keep a tree of why each part of your project exists — and let your AI agent keep it true.**
+**You define the purpose. Leave the rest to your agents.**
 
-Purpose Tree is a set of agent skills. A project writes down its purposes (why each part exists) separately from the implementations that realize them (what does it now), and the agent proposes tree updates at the end of every session. Purposes change only when you confirm them.
+Purpose Tree is a set of agent skills that keeps your agents on purpose. It turns why your project exists into one tree: you see at a glance where the project stands, every piece of agent work maps to a purpose, and work that drifts is stopped before it starts. You decide the purposes; agents only propose.
 
-> **Formerly Homunculus.** The old self-evolving CLI (npm `homunculus-code` v0.12.1) is frozen and no longer in this repo. Find it on npm as `homunculus-code`, or at the Git tag `legacy-cli-final`.
+## The tree
+
+A project is its purpose. That purpose splits into smaller purposes, and those split again, like the branches of a tree. The leaves are the implementations: the code and tools that do the work today.
+
+```
+📚 BookShelf (a reading app)
+root: readers find the books they want   ← the project's purpose
+├── search_works: search finds the book  ← a smaller purpose
+│   └── search.js, the search index      ← leaves: implementations
+└── reading_list: the list is the same everywhere
+    └── the sync service
+```
+
+- **Leaves change; purposes stay.** Swap an implementation for a better one, and the purpose above it does not move.
+- **You see the whole tree.** From the top down, every purpose and what realizes it is in one place.
+- **Change a purpose, and what hangs below it stops mattering.** When a higher purpose changes, nobody keeps working on the smaller purposes under the old one.
+
+## Why
+
+AI agents do a lot of work for you, and that work comes with its own costs:
+
+- **Decision fatigue.** Every agent stops to ask you something, and you run from one to the next.
+- **Lost context.** Each time you switch back to a feature, you first have to work out again why it exists.
+- **Drift.** Left alone, an agent slowly builds things nobody asked for.
+- **Rabbit holes.** The questions an agent brings you are often deep in a detail that does not matter.
+
+For example, you ask an agent to add "sort by publication year" to BookShelf. With a purpose tree, it first maps the request to "search finds the book", then starts. If it maps to no purpose, it stops and asks whether to add one, instead of quietly writing 300 lines nobody uses.
+
+## See the whole tree
+
+The same tree can be shown in different ways. Each one is a view adapter you can swap, reading the same data; another view is one more folder.
+
+| [Terminal: `view.cjs`](skills/purpose-tree/adapters/views/cli/README.md) | [herdr panel](skills/purpose-tree/adapters/views/herdr/README.md) |
+|---|---|
+| ![The terminal view: the purpose tree with the tasks, health and stale data under each purpose](docs/images/view-demo.png) | ![The herdr panel: projects in the side panel, one open with its purposes, tasks and a decision card](docs/images/purpose-tree-herdr-en.png) |
+| Prints the whole tree in a terminal: the tasks under each purpose, the health check results, and a mark on any data that is old. | The tree in a side panel next to your agents: the tasks under each purpose, which are in progress, and which wait on your decision. |
+
+How to install and use each is in its own README: follow the name in the table head.
+
+## Purposes and implementations
+
+Every purpose in the tree lists the implementations that realize it today: code, services or tools.
+
+Before you build anything, ask which purpose it serves. `/pt-grow` maps your idea to a purpose in the tree, then ties the task to it; if nothing fits, it writes a draft purpose for you to confirm. A task tied to no purpose shows up on its own line, like `T-30` above.
+
+Tasks stay in the tool you already use. Three are supported today:
+
+| Tasks live in | Where the purpose is |
+|---|---|
+| [local work file](skills/purpose-work/adapters/trackers/local/README.md) | `/pt-grow` writes the task to `purpose-tree.work.yaml` in the repo as it ties it. Nothing to set up. |
+| [Linear](skills/purpose-work/adapters/trackers/linear/README.md) | A label on the task, named after the purpose id. |
+| [Asana](skills/purpose-work/adapters/trackers/asana/README.md) | A single-select custom field on the task, whose options are the purpose ids. |
+
+How to set up each is in its own README. To connect another tool, add a folder that writes the same `tasks.json`; the format is in [the contract](skills/purpose-tree/references/contract.md).
 
 ---
 
-## Skills
+## Getting started
 
-Purpose Tree is a set of three agent skills.
-
-| Skill | What it does | When it runs |
-|---|---|---|
-| `purpose-tree` | The method: a tree of purposes (why each part exists), each realized by implementations (what does it now). Includes a validator. | Read by the other two |
-| `purpose-sync` | At the end of a session, proposes `realized_by` updates for the code that changed, and flags changes that serve no purpose. When there is no proposal, gap or review item it asks nothing and prints only a one-line summary. An agent with nobody to ask hands the items to its lead instead. | Session end, or "sync the purpose tree" |
-| `purpose-review` | Builds a first tree for a project that has none, or reviews the whole tree: gaps, missing paths, stale nodes, failing health checks, better ways to realize a purpose, and purposes that should split, merge or grow children. A review is one list, top down, at most 10 items. | Only when you ask ("review the purpose tree") |
-
-Purposes, at any level, change only when you confirm them; the AI proposes implementations. Answers to review suggestions are kept under each node's `reviewed`, so the same suggestion is not asked again.
-
-**Privacy.** `purpose-review --sessions` is off by default. When you ask for repeated-work detection, it reads this machine's Claude Code transcripts for the repo (`~/.claude/projects/`) and keeps only the first line of each request (up to 120 characters) and each command's name (plus the subcommand for tools such as `git` or `npm`), with secrets, emails and handles replaced. That text goes to the AI model as tool output, like any file it reads; the skill stores and sends nothing else. Pattern-based redaction can miss a secret.
-
-**Install**
+### Install
 
 ```bash
 npx skills add JavanC/purpose-tree          # this project
 npx skills add JavanC/purpose-tree -g       # all projects
 ```
 
-**Update.** A release is a commit on `main` of this repo, tagged `skills-YYYY-MM-DD`. The skills CLI does not notify you, so update now and then:
+### Use
+
+1. **The first time**: type `/pt-plant` to plant the project's first purpose tree.
+2. **Before you start on something**: type `/pt-grow <idea>` to map it to a purpose and tie the tasks to it.
+3. **After the code changes**: type `/pt-tend` so the implementations in the tree catch up with the code.
+4. **When you want to tidy the whole tree**: type `/pt-prune`.
+
+**Privacy.** `purpose-review --sessions`, which looks for repeated manual work, is off by default; when on, it reads this machine's Claude Code transcripts for the repo, keeps only the first line of each request and each command's name, and hands them, redacted, to the AI model. Pattern-based redaction can miss a secret.
+
+### Update
+
+A release is a commit on `main` of this repo, tagged `skills-YYYY-MM-DD`. The skills CLI does not notify you, so update now and then:
 
 ```bash
 npx skills update -g      # global installs; -p for project installs
@@ -45,7 +95,48 @@ To hear about new releases, watch this repo on GitHub with **Watch → Custom �
 
 ---
 
+## Skills
+
+The four `/pt-*` commands are the entries, and each one calls a building block to do the work.
+
+| You type | Block it calls |
+|---|---|
+| `/pt-plant` | `purpose-plant` |
+| `/pt-grow <idea>` | `purpose-work` (and `purpose-decide` when the work waits on your decision) |
+| `/pt-tend` | `purpose-reconcile` |
+| `/pt-prune` | `purpose-review` |
+
+The entries carry `disable-model-invocation: true`, so in Claude Code only you can call them. The blocks are different: besides being called by an entry, an agent uses them on its own when it needs them. Agents that ignore that flag (Codex, for example) may call even the entries on their own.
+
+The six blocks:
+
+- **`purpose-tree`**: the method itself, how a purpose tree is written, with a validator and `view.cjs`. The other blocks build on it.
+- **`purpose-plant`**: plants the first tree in a project that has none. It asks for the root purpose in an empty project, or drafts a tree from the existing code for you to confirm. It also rebuilds a tree that no longer parses.
+- **`purpose-work`**: before work starts, maps the idea to a purpose, writes down what it is for, what triggers it and how to verify it, runs a pre-mortem, and ties the tasks to the purpose. The work record is `purpose-tree.work.yaml`.
+- **`purpose-decide`**: when the work waits on your decision, makes a decision card: what to decide, and one line of cost per option. The answer goes in `purpose-tree.decisions.yaml`.
+- **`purpose-reconcile`**: at the end of a session, looks at the code that changed, proposes updates to the purposes' implementations, and flags changes that serve no purpose. With nothing to ask it stays quiet and prints a one-line summary; an agent with nobody to ask hands the questions to whoever dispatched it.
+- **`purpose-review`**: reviews the whole tree for gaps, paths that no longer exist, nodes left too long, failing health checks, better ways to realize a purpose, and nodes that should split, merge or grow children. The result is one list, top down, at most 10 items. Promoting drafts, and adding, changing or deleting purposes, happen here too.
+
+`purpose-sync` is the old name of `purpose-reconcile`. It stays for this release as an alias and is removed in the next.
+
+Purposes, at any level, change only when you confirm them; the AI proposes implementations. Answers to review suggestions are kept under each node's `reviewed`, so the same suggestion is not asked again.
+
+---
+
 ## What's New
+
+### skills-2026-12-21
+
+- **BREAKING — the skill names changed.** The 12-18 release said the names stay; this one changes them. `purpose-sync` is now `purpose-reconcile`, and building a first tree moved from `purpose-review` to the new `purpose-plant`. `purpose-sync` stays for this release as an alias that calls `purpose-reconcile`; the next release removes it. The summary line still starts with `purpose-sync:`, so scripts that count it keep working
+- **Migrate** — run `npx skills update -g` (or `-p`). Anything of yours that calls `purpose-sync` by name (a session-end skill or hook) should call `purpose-reconcile`. `pending.cjs --source sync` still works for this release and is stored as `reconcile`; the pending block is now labelled `purpose-reconcile-pending`. `review.cjs` in a project with no tree prints `mode: no_tree` instead of a bootstrap inventory: use `/pt-plant`
+- **New entries** `/pt-plant`, `/pt-grow`, `/pt-tend`, `/pt-prune` — what you type; each calls its block (`/pt-grow` also calls `purpose-decide` when the work waits on you). Only you can call them in Claude Code (`disable-model-invocation: true`); agents that ignore that flag, such as Codex, may call them on their own
+- **purpose-work** (new) — before you build, ties the idea to a purpose (or drafts a new one into the pending file), writes what it is for, what triggers it and how to verify it, and runs a pre-mortem. `tasks.cjs bind|rebind|done` keeps the work record `purpose-tree.work.yaml`; commits carry a `Purpose-Task: <task>` trailer. `snapshot.cjs` writes `tasks.json` from the local work file, Linear or Asana (`purpose-tree.tracker.json`; tokens from env vars only), and `adapters/gates/claude-code/gate.cjs` is a Claude Code hook that blocks a new Linear or Asana task without a purpose label (a purpose line in the description does not count)
+- **purpose-decide** (new) — a decision card from the purpose path: what to decide and one line of cost per option. The answer is recorded in `purpose-tree.decisions.yaml`; one that cannot be written waits in an outbox instead of being lost
+- **purpose-tree** — `view.cjs` (in `adapters/views/cli/`) draws the tree with the work under each purpose, check results, what awaits a check, and marks old or broken data as stale; `locate.cjs` is the shared pre-check (exit 0 tree found, 2 none, 4 unparseable); `pending.cjs --source work` keeps drafts with `slug` and `parent` until `purpose-review` promotes or rejects them
+- **herdr panel** (new) — `adapters/views/herdr/` shows the tree, today's tasks and decision cards inside the Herdr app, reading `view.cjs --json`. English and Traditional Chinese; `install.cjs --demo en|zh-TW` installs it with 8 sample projects. The panel itself only shows and never sends anything: another mod can add its own decision cards and handle their buttons through the shared keys `purpose-tree.cards` and `purpose-tree.requests` (see the herdr README, "Cards from other mods")
+- **purpose-reconcile** — `replaced.cjs`: when an implementation is replaced, each duty of the old one must map to a metric of the new one, or it is reported as `lost_measurement`; `done.cjs` finds the commits of finished tasks as evidence for `realized_by`
+- **purpose-review** — checks the nodes purpose-work marked as awaiting a check, and clears them after `--run-checks`; `--node <id>` reviews one node; `delete` is a recorded kind; the output carries `generated_at`
+- **Known issues** (to be fixed in a later release) — `review.cjs --run-checks` clears the awaiting-check mark of a node with no health check while it collects facts, before you answer; the Claude Code gate lets a new Linear task through when the tool names the project by a URL with an id suffix or by a UUID and `project_id` is not set
 
 ### skills-2026-12-18
 

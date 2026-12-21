@@ -111,7 +111,7 @@ test('confirmed: a node without it is a draft (warning); a malformed one is an e
   const draft = validate(parseYaml(base));
   assert.deepStrictEqual(draft.errors, []);
   assert.match(draft.warnings.join('\n'), /root: draft \(no confirmed\)/);
-  const ok = validate(parseYaml(base + '  confirmed:\n    by: Javan\n    on: 2026-11-19\n'));
+  const ok = validate(parseYaml(base + '  confirmed:\n    by: Ada\n    on: 2026-11-19\n'));
   assert.deepStrictEqual(ok.errors, []);
   assert.deepStrictEqual(ok.warnings, []);
   const bad = validate(parseYaml(base + '  confirmed:\n    on: 19/11/2026\n    why: x\n')).errors.join('\n');

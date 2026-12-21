@@ -2,7 +2,7 @@
 
 Thanks for your interest! The easiest ways to help:
 
-- **Show how you use it.** Open a Discussion with the tree you built, what `purpose-sync` proposed, and what surprised you.
+- **Show how you use it.** Open a Discussion with the tree you built, what `purpose-reconcile` proposed, and what surprised you.
 - **Report a bug.** Say what you expected, what happened, how to reproduce it, and your Node and agent versions.
 - **Improve the docs.** Fix unclear wording, or translate.
 

@@ -1,0 +1,46 @@
+# A made-up project for the README example (the commands are in the README's Example section).
+# view.txt is the view at 2026-12-01T10:24Z; docs/images/view-demo.png is drawn from it.
+version: "3.0"
+
+root:
+  id: root
+  purpose: Readers find books they love and keep track of what they read.
+  realized_by:
+    - id: find_books
+      purpose: A reader finds a book in a few seconds.
+      realized_by:
+        - id: search_works
+          purpose: Search by title, author or a half-remembered phrase returns the book.
+          realized_by:
+            - src/search/
+          health_check:
+            command: npm run check:search
+            fails_when: SEARCH_INDEX=empty
+        - id: recommendations
+          purpose: A reader is shown books like the ones they finished.
+          status: planned
+          paused_reason: Waits until enough reading history exists.
+    - id: reading_list
+      purpose: What a reader is reading stays the same on every device.
+      realized_by:
+        - src/sync/
+      health_check:
+        command: npm run check:sync
+        fails_when: SYNC_STORE=empty
+    - id: safe_accounts
+      purpose: Accounts are safe, and a locked-out reader gets back in.
+      realized_by:
+        - id: login_works
+          purpose: Logging in works on the first try.
+          realized_by:
+            - src/auth/login.ts
+          health_check:
+            command: npm run check:login
+            fails_when: AUTH_USERS=empty
+        - id: password_reset
+          purpose: A reader who forgot the password resets it alone.
+          realized_by:
+            - src/auth/reset.ts
+          health_check:
+            command: npm run check:reset
+            fails_when: MAIL_OUTBOX=empty

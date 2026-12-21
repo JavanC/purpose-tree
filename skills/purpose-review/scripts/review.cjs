@@ -1,11 +1,12 @@
 #!/usr/bin/env node
 'use strict';
-// review.cjs — collect the facts for a full purpose-tree review, or, with no tree, a
-// project inventory for bootstrapping one. Zero dependencies. Run at the repo root.
+// review.cjs — collect the facts for a full purpose-tree review. With no tree it prints
+// `mode: no_tree` (building one is purpose-plant). Zero dependencies. Run at the repo root.
 // Usage: review.cjs [--run-checks] [--stale-days N] [--days N] [--sessions]
+//        review.cjs --node <id>   only that node's facts; never runs checks, never clears awaiting_check
 //        review.cjs --record <answers.json | ->
 // Output: JSON on stdout. Exit 0 = ok, 3 = setup problem, 4 = the tree does not parse
-// (stdout then carries `mode: unparseable` with the error and bootstrap facts).
+// (stdout then carries `mode: unparseable` with the error and the inventory, for a rebuild by purpose-plant).
 // --record writes the human's answers into the tree as `reviewed` entries (and `confirmed`
 // for nodes they signed off); input {"on"?, "answers": [{node, kind, said, answer, evidence?}],
 // "confirm"?: [{node, by}]}. Exit 1 = bad answers, nothing written.
@@ -23,9 +24,8 @@ const { findTree, collectNodes, nodeHistory, pathTokens, resolve, featureAreas, 
 const { parseYaml, validate, REVIEWED_KINDS, REVIEWED_ANSWERS } = require(path.join(LIB, 'validate.cjs'));
 const { setField, confirmNodes } = require(path.join(LIB, 'edit.cjs'));
 const { readPending, PENDING_FILE } = require(path.join(LIB, 'pending.cjs'));
-
-// Top-level entries that are project plumbing, not functionality.
-const PLUMBING = /^(\..*|README.*|LICENSE.*|CHANGELOG.*|CONTRIBUTING.*|[^/]+\.md|package\.json|pyproject\.toml|setup\.(py|cfg)|requirements.*\.txt|Cargo\.toml|go\.mod|Gemfile|tsconfig.*\.json|Makefile|package-lock\.json|yarn\.lock|pnpm-lock\.yaml|bun\.lockb|Cargo\.lock|go\.sum|Gemfile\.lock|poetry\.lock|node_modules|docs|tests?|__tests__|spec)$/i;
+const { inventory, intentDocs, tracked } = require(path.join(LIB, 'inventory.cjs'));
+const { readWork, dropEntries, WORK_FILE } = require(path.join(LIB, 'workfile.cjs'));
 
 function git(args) {
   return execFileSync('git', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: 512 * 1024 * 1024 }).trim();
@@ -115,46 +115,6 @@ function checkFacts(id, hc, run) {
   return c;
 }
 
-function tracked() {
-  // -z: without it git quotes non-ASCII paths ("dir/\350...") and the quote becomes a fake top-level entry.
-  return git(['ls-files', '-z']).split('\0').filter(Boolean);
-}
-
-function plumbing(entry) {
-  return PLUMBING.test(entry.replace(/\/$/, '')) || entry === findTree();
-}
-
-// Tracked top-level entries with how many tracked files each holds. With deep, each
-// directory also lists its subdirectories (one level down), so feature areas such as
-// src/compliance/ show up instead of hiding inside src/.
-function inventory({ deep = false } = {}) {
-  const counts = new Map();
-  const subs = new Map();
-  for (const f of tracked()) {
-    const parts = f.split('/');
-    const top = parts.length === 1 ? f : parts[0] + '/';
-    counts.set(top, (counts.get(top) || 0) + 1);
-    if (deep && parts.length > 2) {
-      const m = subs.get(top) || new Map();
-      const sub = top + parts[1] + '/';
-      m.set(sub, (m.get(sub) || 0) + 1);
-      subs.set(top, m);
-    }
-  }
-  return [...counts].filter(([entry]) => !plumbing(entry)).map(([entry, files]) => {
-    const e = { entry, files };
-    if (deep && subs.has(entry)) e.areas = [...subs.get(entry)].map(([a, n]) => ({ entry: a, files: n }));
-    return e;
-  });
-}
-
-// Tracked documents that may state why the project exists: READMEs, agent instructions,
-// product briefs, ADRs, and anything under docs/.
-const INTENT = /(^|\/)(README|CLAUDE|AGENTS|VISION|PRODUCT|BRIEF|PRD|ROADMAP)[^/]*\.(md|txt|rst)$|(^|\/)(docs?|adrs?|decisions)\/.*\.(md|txt|rst)$/i;
-function intentDocs() {
-  return tracked().filter((f) => INTENT.test(f) && !f.includes('node_modules/'));
-}
-
 const COARSE_MIN_AREAS = 3;
 
 // The feature area a path belongs to: the second-level directory holding it when that is a
@@ -169,13 +129,13 @@ function areaOf(p, level2) {
 }
 
 // Lockfiles, tests and docs: changes there are not proposals, so the diff leaves them out.
-const NOISE = /(^|\/)purpose-tree\.pending\.yaml$|(^|\/)(package-lock\.json|yarn\.lock|pnpm-lock\.yaml|bun\.lockb|Cargo\.lock|go\.sum|Gemfile\.lock|poetry\.lock)$|(^|\/)(tests?|__tests__|spec|docs)\//i;
+const NOISE = /(^|\/)purpose-tree\.(pending|work)\.yaml$|(^|\/)(package-lock\.json|yarn\.lock|pnpm-lock\.yaml|bun\.lockb|Cargo\.lock|go\.sum|Gemfile\.lock|poetry\.lock)$|(^|\/)(tests?|__tests__|spec|docs)\//i;
 const CHANGES_CAP = 100;
 
-// What changed since the tree was last synced (purpose-sync's changes.cjs, noise left out).
-// null when purpose-sync is not installed next to this skill.
+// What changed since the tree was last synced (purpose-reconcile's changes.cjs, noise left out).
+// null when purpose-reconcile is not installed next to this skill.
 function changesSinceSynced() {
-  const p = path.join(__dirname, '..', '..', 'purpose-sync', 'scripts', 'changes.cjs');
+  const p = path.join(__dirname, '..', '..', 'purpose-reconcile', 'scripts', 'changes.cjs');
   if (!fs.existsSync(p)) return null;
   try {
     const c = require(p).collect();
@@ -287,7 +247,7 @@ function main() {
   }
   const tree = findTree();
   if (!tree) {
-    process.stdout.write(JSON.stringify({ mode: 'bootstrap', pending: pendingFacts(), intent_docs: intentDocs(), inventory: inventory({ deep: true }) }, null, 2) + '\n');
+    process.stdout.write(JSON.stringify({ mode: 'no_tree', hint: 'no purpose-tree.yaml; building one is purpose-plant (a human must be present)' }, null, 2) + '\n');
     return;
   }
 
@@ -300,6 +260,12 @@ function main() {
   const staleDays = Number(arg('--stale-days') || 60);
   const now = Date.now();
   const nodes = collectNodes(doc && doc.root);
+  // --node reviews one node. It skips run-checks (the point is a quick look) and so leaves awaiting_check alone.
+  const nodeFlag = process.argv.includes('--node');
+  const onlyNode = nodeFlag ? arg('--node') : null;
+  if (nodeFlag && (!onlyNode || onlyNode.startsWith('--'))) { console.error('Usage: review.cjs --node <id>'); process.exit(1); }
+  if (onlyNode && !nodes.some((n) => n.id === onlyNode)) { console.error(`node "${onlyNode}" not found in ${tree}`); process.exit(1); }
+  const runChecks = process.argv.includes('--run-checks') && !onlyNode;
   const hist = nodeHistory(tree, { now });
   const ageDays = (id) => (hist[id] && hist[id].last_changed ? Math.floor((now - hist[id].last_changed) / 86400000) : null);
 
@@ -372,9 +338,48 @@ function main() {
   for (const n of nodes) {
     const hc = n.node.health_check;
     if (!hc || typeof hc !== 'object') continue;
-    const c = checkFacts(n.id, hc, process.argv.includes('--run-checks'));
+    const c = checkFacts(n.id, hc, runChecks);
     if (c) checks.push(c);
   }
+
+  // What purpose-work left to verify (purpose-tree.work.yaml `awaiting_check`). A node with a health_check
+  // is covered by `health_checks` above; one without is a no_check gap. Both are cleared once the
+  // checks ran (--run-checks); an entry for a node that is not in the tree is reported and kept.
+  const byId = new Set(nodes.map((n) => n.id));
+  const awaitingItem = (w) => {
+    const node = w.node === undefined || w.node === null ? null : String(w.node);
+    const c = checks.find((x) => x.id === node);
+    const base = { node, since: w.since === undefined ? null : String(w.since) };
+    if (node === null || !byId.has(node)) return { ...base, unknown: true };
+    if (!c || c.status === 'no_check') return { ...base, no_check: true };
+    // A manual check counts only if it was run after the work: last_run before `since` says nothing about it.
+    if (c.kind === 'manual' && base.since && String(c.last_run || '') < base.since) return { ...base, kind: 'manual', status: 'manual_before_work', uncleared: true };
+    return { ...base, kind: c.kind, status: c.status || 'not_run' };
+  };
+  let awaiting = null;
+  let awaitingError = null;
+  try {
+    const work = readWork(WORK_FILE);
+    if (work) {
+      const items = work.awaiting_check.map(awaitingItem);
+      if (onlyNode) awaiting = items.filter((x) => x.node === onlyNode).map(({ unknown, no_check, uncleared, ...rest }) => ({ ...rest, ...(no_check ? { status: 'no_check' } : {}) }));
+      else {
+        const strip = ({ unknown, no_check, uncleared, ...rest }) => rest;
+        awaiting = {
+          checked: items.filter((x) => !x.unknown && !x.no_check).map(strip),
+          no_check: items.filter((x) => x.no_check).map(strip),
+          unknown_node: items.filter((x) => x.unknown).map(strip),
+          cleared: [],
+        };
+        if (runChecks && work.awaiting_check.length) {
+          const open = new Set(items.filter((x) => x.uncleared).map((x) => x.node));
+          const clear = (w) => w.node != null && byId.has(String(w.node)) && !open.has(String(w.node));
+          awaiting.cleared = [...new Set(work.awaiting_check.filter(clear).map((w) => String(w.node)))];
+          dropEntries(WORK_FILE, 'awaiting_check', clear);
+        }
+      }
+    }
+  } catch (e) { awaiting = onlyNode ? [] : { error: e.message }; awaitingError = e.message; }
 
   // Commits in the evidence window, grouped by the node whose implementations they touch.
   const days = Number(arg('--days') || 30);
@@ -445,6 +450,31 @@ function main() {
     .filter((n) => !(n.node.confirmed && typeof n.node.confirmed === 'object' && n.node.confirmed.by && n.node.confirmed.on))
     .map((n) => ({ id: n.id, depth: shape[n.id] ? shape[n.id].depth : 0, purpose: String(n.node.purpose || '').trim() }))
     .sort((a, b) => a.depth - b.depth);
+  if (onlyNode) {
+    const me = nodes.find((n) => n.id === onlyNode);
+    const out = {
+      mode: 'node',
+      tree,
+      node: onlyNode,
+      purpose: String(me.node.purpose || '').trim(),
+      status: me.node.status || 'active',
+      ...(me.node.paused_reason ? { paused_reason: me.node.paused_reason } : {}),
+      parent: shape[onlyNode] ? shape[onlyNode].parent : null,
+      depth: shape[onlyNode] ? shape[onlyNode].depth : null,
+      children: me.subs,
+      confirmed: !unconfirmed.some((u) => u.id === onlyNode),
+      has_implementation: me.means > 0,
+      missing_paths: missing.filter((m) => m.id === onlyNode),
+      stale: stale.filter((x) => x.id === onlyNode),
+      health_check: checks.find((c) => c.id === onlyNode) || null,
+      awaiting,
+      ...(awaitingError ? { awaiting_error: awaitingError } : {}),
+      commits: commitsError ? null : commitsByNode[onlyNode] || null,
+      reviewed: reviewed[onlyNode] || [],
+    };
+    process.stdout.write(JSON.stringify(out, null, 2) + '\n');
+    return;
+  }
   const out = {
     mode: 'review',
     tree,
@@ -463,12 +493,14 @@ function main() {
     stale,
     stale_days: staleDays,
     health_checks: checks,
+    awaiting,
     nodes: shape,
     window_days: days,
     commits_by_node: commitsError ? null : commitsByNode,
     ...(commitsError ? { commits_error: commitsError } : {}),
     reviewed,
     ...(sessions ? { session_signals: sessions } : {}),
+    generated_at: new Date().toISOString(),
   };
   process.stdout.write(JSON.stringify(out, null, 2) + '\n');
 }

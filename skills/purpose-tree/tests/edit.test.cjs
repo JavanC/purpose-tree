@@ -34,8 +34,8 @@ root:
 const nodeOf = (text, id) => collectNodes(parseYaml(text).root).find((n) => n.id === id).node;
 
 test('setField: inserts confirmed right after the node purpose, even a folded multi-line one', () => {
-  const out = setField(TREE, 'brief', 'confirmed', ['by: Javan', 'on: 2026-11-20'], { after: 'purpose' });
-  assert.deepStrictEqual(nodeOf(out, 'brief').confirmed, { by: 'Javan', on: '2026-11-20' });
+  const out = setField(TREE, 'brief', 'confirmed', ['by: Ada', 'on: 2026-11-20'], { after: 'purpose' });
+  assert.deepStrictEqual(nodeOf(out, 'brief').confirmed, { by: 'Ada', on: '2026-11-20' });
   assert.strictEqual(nodeOf(out, 'brief').purpose, 'Know what matters each morning.\n');
   assert.strictEqual(nodeOf(out, 'briefing').confirmed, undefined, 'a similar id is a different node');
   assert.match(out, /^# keep this comment\n/);
@@ -72,9 +72,9 @@ test('setField: an unknown node id throws', () => {
 });
 
 test('confirmNodes: confirms only unconfirmed nodes, leaves the rest alone', () => {
-  const first = confirmNodes(TREE, ['brief'], 'Javan', '2026-11-19');
+  const first = confirmNodes(TREE, ['brief'], 'Ada', '2026-11-19');
   assert.deepStrictEqual(first.done, ['brief']);
-  const second = confirmNodes(first.text, 'all', 'Javan', '2026-11-20');
+  const second = confirmNodes(first.text, 'all', 'Ada', '2026-11-20');
   assert.deepStrictEqual(second.done, ['root', 'inner', 'briefing']);
   const all = second.text;
   assert.strictEqual(nodeOf(all, 'brief').confirmed.on, '2026-11-19', 'already confirmed: not overwritten');
@@ -86,7 +86,7 @@ test('confirm.cjs CLI: writes the tree, validates, and reports what it confirmed
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'purpose-confirm-'));
   const f = path.join(dir, 'purpose-tree.yaml');
   fs.writeFileSync(f, TREE);
-  const out = execFileSync('node', [path.join(SCRIPTS, 'confirm.cjs'), f, '--by', 'Javan', '--on', '2026-11-20', '--all'], { stdio: 'pipe' }).toString();
+  const out = execFileSync('node', [path.join(SCRIPTS, 'confirm.cjs'), f, '--by', 'Ada', '--on', '2026-11-20', '--all'], { stdio: 'pipe' }).toString();
   assert.match(out, /confirmed 4: root, brief, inner, briefing/);
   assert.deepStrictEqual(validate(parseYaml(fs.readFileSync(f, 'utf8'))).warnings, []);
   assert.throws(() => execFileSync('node', [path.join(SCRIPTS, 'confirm.cjs'), f, '--by', 'J', 'ghost'], { stdio: 'pipe' }), /not found|status 1/);

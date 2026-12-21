@@ -1,0 +1,48 @@
+{
+  "sources": {
+    "tasks": {
+      "state": "ok",
+      "updated": "2026-12-19T00:45:00Z",
+      "age_minutes": 15
+    },
+    "checks": {
+      "state": "none"
+    }
+  },
+  "nodes": [
+    {
+      "id": "root",
+      "parent": null,
+      "depth": 0,
+      "purpose": "逛商店的人找得到想買的東西。",
+      "status": "active",
+      "health": null,
+      "stale_health": false,
+      "awaiting_since": null,
+      "own": 2,
+      "total": 2,
+      "stale_work": false,
+      "collapsed": false,
+      "tasks": [
+        {
+          "id": "BC-3",
+          "title": "修手機版的尺寸篩選",
+          "state": "active",
+          "due": "2026-12-22",
+          "url": "https://tracker.example.com/BC-3"
+        },
+        {
+          "id": "BC-4",
+          "title": "新增冬季系列頁面",
+          "state": "idle",
+          "due": "2026-12-21",
+          "url": "https://tracker.example.com/BC-4"
+        }
+      ]
+    }
+  ],
+  "unbound": [],
+  "draft_bound": [],
+  "hidden": 0,
+  "decisions": []
+}

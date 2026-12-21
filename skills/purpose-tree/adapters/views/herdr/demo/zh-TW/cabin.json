@@ -1,0 +1,321 @@
+{
+  "sources": {
+    "tasks": {
+      "state": "ok",
+      "updated": "2026-12-19T00:45:00Z",
+      "age_minutes": 15
+    },
+    "checks": {
+      "state": "ok",
+      "generated_at": "2026-12-19T00:30:00Z",
+      "age_days": 0
+    }
+  },
+  "nodes": [
+    {
+      "id": "root",
+      "parent": null,
+      "depth": 0,
+      "purpose": "客人訂得到房，到的時候房間已經準備好。",
+      "status": "active",
+      "health": null,
+      "stale_health": false,
+      "awaiting_since": null,
+      "own": 1,
+      "total": 11,
+      "stale_work": false,
+      "collapsed": false,
+      "tasks": [
+        {
+          "id": "CB-5",
+          "title": "寫值班手冊",
+          "state": "idle",
+          "due": "2026-12-23",
+          "url": "https://tracker.example.com/CB-5"
+        }
+      ]
+    },
+    {
+      "id": "find_stay",
+      "parent": "root",
+      "depth": 1,
+      "purpose": "客人找得到符合日期和預算的房間。",
+      "status": "active",
+      "health": null,
+      "stale_health": false,
+      "awaiting_since": null,
+      "own": 0,
+      "total": 3,
+      "stale_work": false,
+      "collapsed": false,
+      "tasks": []
+    },
+    {
+      "id": "search_fast",
+      "parent": "find_stay",
+      "depth": 2,
+      "purpose": "搜尋一秒內回應。",
+      "status": "active",
+      "health": "ok",
+      "stale_health": false,
+      "awaiting_since": null,
+      "own": 1,
+      "total": 1,
+      "stale_work": false,
+      "collapsed": false,
+      "tasks": [
+        {
+          "id": "CB-12",
+          "title": "依日期區間快取空房",
+          "state": "active",
+          "due": "2026-12-22",
+          "url": "https://tracker.example.com/CB-12"
+        }
+      ]
+    },
+    {
+      "id": "prices_right",
+      "parent": "find_stay",
+      "depth": 2,
+      "purpose": "顯示的價格就是收的價格。",
+      "status": "active",
+      "health": "failing",
+      "stale_health": false,
+      "awaiting_since": null,
+      "own": 2,
+      "total": 2,
+      "stale_work": false,
+      "collapsed": false,
+      "tasks": [
+        {
+          "id": "CB-14",
+          "title": "搜尋價格含清潔費",
+          "state": "waiting",
+          "due": "2026-12-22",
+          "url": "https://tracker.example.com/CB-14"
+        },
+        {
+          "id": "CB-15",
+          "title": "依幣別四捨五入價格",
+          "state": "idle",
+          "due": "2026-12-21",
+          "url": "https://tracker.example.com/CB-15"
+        }
+      ]
+    },
+    {
+      "id": "book_stay",
+      "parent": "root",
+      "depth": 1,
+      "purpose": "付過款的訂單不會遺失。",
+      "status": "active",
+      "health": null,
+      "stale_health": false,
+      "awaiting_since": null,
+      "own": 0,
+      "total": 3,
+      "stale_work": false,
+      "collapsed": false,
+      "tasks": []
+    },
+    {
+      "id": "pay_once",
+      "parent": "book_stay",
+      "depth": 2,
+      "purpose": "每筆訂單只扣一次款。",
+      "status": "active",
+      "health": null,
+      "stale_health": false,
+      "awaiting_since": null,
+      "own": 1,
+      "total": 2,
+      "stale_work": false,
+      "collapsed": false,
+      "tasks": [
+        {
+          "id": "CB-20",
+          "title": "安全重試付款 webhook",
+          "state": "active",
+          "due": null,
+          "url": "https://tracker.example.com/CB-20"
+        }
+      ]
+    },
+    {
+      "id": "refunds_fast",
+      "parent": "pay_once",
+      "depth": 3,
+      "purpose": "退款五天內回到客人手上。",
+      "status": "active",
+      "health": null,
+      "stale_health": false,
+      "awaiting_since": null,
+      "own": 1,
+      "total": 1,
+      "stale_work": false,
+      "collapsed": false,
+      "tasks": [
+        {
+          "id": "CB-21",
+          "title": "退還十一月重複扣款",
+          "state": "idle",
+          "due": "2026-12-30",
+          "url": "https://tracker.example.com/CB-21"
+        }
+      ]
+    },
+    {
+      "id": "confirm_mail",
+      "parent": "book_stay",
+      "depth": 2,
+      "purpose": "客人一分鐘內收到確認信。",
+      "status": "active",
+      "health": "manual_overdue",
+      "stale_health": false,
+      "awaiting_since": null,
+      "own": 1,
+      "total": 1,
+      "stale_work": false,
+      "collapsed": false,
+      "tasks": [
+        {
+          "id": "CB-22",
+          "title": "確認信用客人的語言寄出",
+          "state": "idle",
+          "due": "2026-12-22",
+          "url": "https://tracker.example.com/CB-22"
+        }
+      ]
+    },
+    {
+      "id": "room_ready",
+      "parent": "root",
+      "depth": 1,
+      "purpose": "客人抵達時房間已經準備好。",
+      "status": "active",
+      "health": null,
+      "stale_health": false,
+      "awaiting_since": null,
+      "own": 0,
+      "total": 3,
+      "stale_work": false,
+      "collapsed": false,
+      "tasks": []
+    },
+    {
+      "id": "cleaning_plan",
+      "parent": "room_ready",
+      "depth": 2,
+      "purpose": "打掃依入住時間排程。",
+      "status": "active",
+      "health": null,
+      "stale_health": false,
+      "awaiting_since": null,
+      "own": 2,
+      "total": 2,
+      "stale_work": false,
+      "collapsed": false,
+      "tasks": [
+        {
+          "id": "CB-30",
+          "title": "讓清潔人員看到明天的入住",
+          "state": "active",
+          "due": "2026-12-19",
+          "url": "https://tracker.example.com/CB-30"
+        },
+        {
+          "id": "CB-31",
+          "title": "清潔人員可標記房間完成",
+          "state": "idle",
+          "due": null,
+          "url": "https://tracker.example.com/CB-31"
+        }
+      ]
+    },
+    {
+      "id": "keys_work",
+      "parent": "room_ready",
+      "depth": 2,
+      "purpose": "入住當天門鎖密碼可用。",
+      "status": "planned",
+      "health": "planned",
+      "stale_health": false,
+      "awaiting_since": null,
+      "own": 1,
+      "total": 1,
+      "stale_work": false,
+      "collapsed": false,
+      "tasks": [
+        {
+          "id": "CB-33",
+          "title": "比較三家智慧門鎖廠商",
+          "state": "idle",
+          "due": "2027-01-08",
+          "url": "https://tracker.example.com/CB-33"
+        }
+      ]
+    },
+    {
+      "id": "owners_paid",
+      "parent": "root",
+      "depth": 1,
+      "purpose": "屋主準時收到款項。",
+      "status": "paused",
+      "health": "paused",
+      "stale_health": false,
+      "awaiting_since": null,
+      "own": 1,
+      "total": 1,
+      "stale_work": false,
+      "collapsed": false,
+      "tasks": [
+        {
+          "id": "CB-40",
+          "title": "每月撥款報表",
+          "state": "idle",
+          "due": null,
+          "url": "https://tracker.example.com/CB-40"
+        }
+      ]
+    }
+  ],
+  "unbound": [
+    {
+      "id": "CB-50",
+      "title": "升級建置工具",
+      "state": "idle",
+      "due": "2026-12-22",
+      "url": "https://tracker.example.com/CB-50",
+      "node": null
+    },
+    {
+      "id": "CB-51",
+      "title": "搜尋頁試用地圖",
+      "state": "idle",
+      "due": null,
+      "url": "https://tracker.example.com/CB-51",
+      "node": "map_view"
+    }
+  ],
+  "draft_bound": [],
+  "hidden": 0,
+  "decisions": [
+    {
+      "id": "D-1",
+      "node": "prices_right",
+      "task": "CB-14",
+      "asked": "2026-12-18",
+      "question": "清潔費要算進每晚的價格嗎？",
+      "options": [
+        {
+          "label": "算進每晚價格",
+          "cost": "搜尋結果看起來比別家貴"
+        },
+        {
+          "label": "結帳時另列一行",
+          "cost": "客人到最後一步才看到總價變高"
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,48 @@
+{
+  "sources": {
+    "tasks": {
+      "state": "ok",
+      "updated": "2026-12-19T00:45:00Z",
+      "age_minutes": 15
+    },
+    "checks": {
+      "state": "none"
+    }
+  },
+  "nodes": [
+    {
+      "id": "root",
+      "parent": null,
+      "depth": 0,
+      "purpose": "Visitors to the shop find what they came for.",
+      "status": "active",
+      "health": null,
+      "stale_health": false,
+      "awaiting_since": null,
+      "own": 2,
+      "total": 2,
+      "stale_work": false,
+      "collapsed": false,
+      "tasks": [
+        {
+          "id": "BC-3",
+          "title": "Fix the size filter on mobile",
+          "state": "active",
+          "due": "2026-12-22",
+          "url": "https://tracker.example.com/BC-3"
+        },
+        {
+          "id": "BC-4",
+          "title": "Add the winter collection page",
+          "state": "idle",
+          "due": "2026-12-21",
+          "url": "https://tracker.example.com/BC-4"
+        }
+      ]
+    }
+  ],
+  "unbound": [],
+  "draft_bound": [],
+  "hidden": 0,
+  "decisions": []
+}
