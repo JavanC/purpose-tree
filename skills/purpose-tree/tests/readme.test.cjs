@@ -46,14 +46,15 @@ for (const [lang, file] of Object.entries(READMES)) {
     for (const d of fs.readdirSync(path.join(ROOT, 'skills'))) if (fs.existsSync(path.join(ROOT, 'skills', d, 'SKILL.md'))) assert.match(s, new RegExp(`\`/?${d}[\` ]`), `skills/${d} is in the table`);
   });
 
-  test(`${lang}: the newest changelog entry is BREAKING, says the 12-18 promise changed, and how to migrate`, () => {
-    const md = read(file);
-    const [newest, ...rest] = entries(md);
-    assert.ok(newest && newest.tag > 'skills-2026-12-18', `newest entry is after skills-2026-12-18, got ${newest && newest.tag}`);
-    const first = newest.body.trim().split('\n')[0];
+  test(`${lang}: the 12-21 changelog entry is BREAKING, says the 12-18 promise changed, and how to migrate`, () => {
+    const all = entries(read(file));
+    const at = all.findIndex((e) => e.tag === 'skills-2026-12-21');
+    assert.ok(at >= 0, 'the 12-21 entry is there');
+    const [renamed, ...rest] = all.slice(at);
+    const first = renamed.body.trim().split('\n')[0];
     assert.match(first, /BREAKING/);
     assert.match(first, /12-18/);
-    for (const w of ['purpose-reconcile', 'purpose-plant', 'purpose-work', 'purpose-decide', 'view.cjs', ...ENTRIES, 'purpose-sync:', 'npx skills update']) assert.ok(newest.body.includes(w), `${lang} newest entry mentions ${w}`);
+    for (const w of ['purpose-reconcile', 'purpose-plant', 'purpose-work', 'purpose-decide', 'view.cjs', ...ENTRIES, 'purpose-sync:', 'npx skills update']) assert.ok(renamed.body.includes(w), `${lang} 12-21 entry mentions ${w}`);
     const old = rest.find((e) => e.tag === 'skills-2026-12-18');
     assert.ok(old && old.body.includes(OLD_PROMISE[lang]), 'the 12-18 entry is not rewritten');
   });

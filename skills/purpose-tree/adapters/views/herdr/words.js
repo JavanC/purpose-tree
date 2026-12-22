@@ -9,7 +9,7 @@ const zh = {
   readTimeout: "讀取逾時，收起再點一次可重試", noFile: "找不到這個檔案", unreadable: "讀不到這個檔案",
   waitingReply: "等回覆…", firstLines: (n, total) => `…只顯示前 ${n} 行，共 ${total} 行`,
   tabs: { work: "工作", personal: "個人" },
-  orphans: "沒掛到目的的卡",
+  orphans: "沒掛到目的的卡", noProject: "沒寫專案", toSort: "目的要整理的票",
   paused: "暫停", planned: "計畫",
   other: "其他…", details: "細節", sep: "：",
   views: { tickets: { off: "折疊", on: "展開" }, far: { off: "近期", on: "全期" }, empty: { off: "分枝", on: "全樹" } },
@@ -35,7 +35,7 @@ const en = {
   readTimeout: "Reading timed out: close and click again to retry", noFile: "File not found", unreadable: "Cannot read this file",
   waitingReply: "Waiting for reply…", firstLines: (n, total) => `…first ${n} of ${total} lines`,
   tabs: { work: "Work", personal: "Personal" },
-  orphans: "Cards not tied to a purpose",
+  orphans: "Cards not tied to a purpose", noProject: "No project", toSort: "Tasks to sort out",
   paused: "Paused", planned: "Planned",
   other: "Other…", details: "Details", sep: ": ",
   // 跟認可的英文截圖同一組字（2026-12-19）

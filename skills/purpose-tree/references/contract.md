@@ -55,9 +55,12 @@ A task names its purpose with the tracker's own field, never with text in its de
 | asana | a single-select custom field whose option names are node ids | `{"tracker": "asana", "asana": {"project": "<project gid>", "field": "Purpose", "field_gid": "<field gid>", "options": {"<option gid>": "<node id>"}, "started_sections": ["Doing"], "waiting_tag": "needs-decision"}}` |
 
 Linear and Asana snapshots hold open tasks only; done work is recorded by purpose-work (`tasks.cjs done`).
-For the gate, Linear also takes `project_id` (calls may name the project by id).
+Linear's optional `milestones` (names or ids) limits the tree to issues in those milestones.
+For the gate, Linear also takes `project_id`, `aliases` (more ids or names of the project) and `labels`
+(`{"<label id>": "<node id>"}`): calls may name the project and the labels by id.
 
-The config is `purpose-tree.tracker.json` at the repo root. Tokens come only from environment
+The config is `purpose-tree.tracker.json` at the repo root. The gate can also read one file for several
+projects, `{"projects": [{"tree": "<folder or file>", "tracker": …}]}`: see the gate's README. Tokens come only from environment
 variables (`LINEAR_API_KEY`, `ASANA_TOKEN`, or the name in `token_env`); a read-only token is
 enough, and no error message carries it.
 
@@ -89,15 +92,26 @@ that draws more than text (herdr) reads this, one file per project, and nothing 
 | `sources.tasks.state`, `sources.checks.state` | `ok`, `stale`, `broken` or `none`. |
 | `nodes` | Pre-order (a parent before its children). `health` is a check result (`ok`, `failing`, `false_green`, `no_check`, `negative_error`, `not_run`, `unknown`, `manual_ok`, `manual_overdue`), `paused` or `planned`, or `null` when the node has no check. `own` counts the node's open tasks, `total` its subtree's. |
 | `nodes[].tasks` | Open tasks, as in the snapshot, without `node`. Idle tasks with no due date are left out unless `--all`. |
-| `unbound` | Open tasks whose node is missing, a draft, or not in the tree. |
+| `unbound` | Open tasks whose node is missing or not in the tree. |
+| `draft_bound` | Open tasks bound to a draft purpose (`node` is `draft:<slug>`), waiting for the review to accept it. |
 | `decisions` | Unanswered cards in `purpose-tree.decisions.yaml` (purpose-decide writes it), those with an `id`. `task` is `null` for a card on a purpose. Any unanswered card on a task, with or without an id, makes that task `waiting`. With `--node`, only cards on the nodes shown. |
+
+A program of your own may write this file instead of `view.cjs`, and may add what only it knows. The herdr
+view reads these; `view.cjs` does not write them:
+
+| Optional field | Meaning |
+|---|---|
+| a task's `state: "done"` | Finished today: listed struck through, not counted. |
+| a task's `working` | `true` or `false`: someone is on it right now. Without it, `active` tasks count as worked on. |
+| `mismatch` | Tasks whose label (`node`) and text (`line`) name different purposes; the label wins. |
 
 ## Adding an adapter
 
 - **Tracker**: a folder under `trackers/` with `tracker.cjs` exporting
   `snapshot({root, config, fetch, env, now})` → snapshot. Export `createCall(toolName, input, config)`
   too if a gate should guard it: it returns, for a tool call that creates tasks in the configured
-  project, `[{labels, where, how}]` (the purpose values the call carries), else `null`.
+  project, `[{task, labels, where, how}]` (`task`: which of the call's tasks, from 0; `labels`: the purpose
+  values it carries), else `null`.
   Add its case to `adapters.test.cjs`.
 - **View**: a folder under `views/` that reads the snapshot through `contract.cjs`, or reads
   `view.cjs --json` (above), which already joins tree, tasks, checks and cards.

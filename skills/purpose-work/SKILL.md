@@ -116,6 +116,11 @@ chosen in Step 2.
   error, 2 no tree, 3 no tracker config, 4 tree unparseable.
 - `adapters/gates/claude-code/gate.cjs` is a Claude Code PreToolUse hook: it blocks a new Linear or Asana task
   in the configured project whose purpose field names no node of the tree. Setup: `adapters/gates/claude-code/README.md`.
+- One project, or tasks created only from inside each project's own folder: the config stays at each repo's
+  root and the hook in that project's `.claude/settings.json`. Nothing more is needed.
+- Tasks for several projects created from one place (a lead agent, a notes repo): suggest one shared config
+  file yourself, the first time you see it. Build it from the repos' existing configs, show it, and write it
+  only after the human agrees; never ask them to copy it by hand. Steps: "Several projects" in the gate README.
 - Config, fields and how to add a tracker: `../purpose-tree/references/contract.md`.
 
 ## Not in this skill yet

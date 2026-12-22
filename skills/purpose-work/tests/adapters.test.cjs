@@ -154,6 +154,61 @@ test('gate (linear): a new issue in the tree\'s project needs a purpose label of
   assert.strictEqual(gate(dir, linCreate({ labels: ['gone_node'] })).status, 2, 'a label for a node not in the tree');
 });
 
+test('gate (linear): every name a Linear server gives its create tool is guarded; the update tool passes', () => {
+  const dir = repo({ config: LINEAR });
+  for (const tool of ['save_issue', 'create_issue', 'CreateIssue']) {
+    const call = (input) => gate(dir, { tool_name: `mcp__linear__${tool}`, tool_input: { title: 'x', project: 'Bookshelf', ...input } });
+    assert.strictEqual(call({}).status, 2, `${tool} with no purpose`);
+    assert.strictEqual(call({ labels: ['search_works'] }).status, 0, `${tool} with a purpose`);
+  }
+  assert.strictEqual(gate(dir, { tool_name: 'mcp__linear__UpdateIssue', tool_input: { id: 'B-1', project: 'Bookshelf' } }).status, 0);
+});
+
+test('gate (linear): project and labels given as objects ({name} or {id}) are read; ids go through aliases and labels in the config', () => {
+  const dir = repo({ config: { tracker: 'linear', linear: { ...LINEAR.linear, aliases: ['P-uuid-1', 'Old Shelf'], labels: { 'L-uuid-1': 'search_works', 'L-uuid-2': 'gone_node' } } } });
+  const call = (input) => gate(dir, { tool_name: 'mcp__linear__CreateIssue', tool_input: { title: 'x', ...input } });
+  for (const project of [{ id: 'P-uuid-1' }, { id: 'p-UUID-1' }, { name: 'bookshelf' }, { name: 'Old Shelf' }, 'old shelf']) {
+    const none = call({ project });
+    assert.strictEqual(none.status, 2, JSON.stringify(project));
+    assert.match(none.stderr, /serves no purpose/);
+    for (const label of [{ id: 'L-uuid-1' }, { name: 'search_works' }, { name: 'Purpose › search_works' }, 'L-uuid-1']) {
+      assert.strictEqual(call({ project, labels: [{ id: 'other' }, label] }).status, 0, JSON.stringify(label));
+    }
+  }
+  assert.strictEqual(call({ project: { id: 'P-uuid-1' }, labels: [{ id: 'L-uuid-2' }] }).status, 2, 'an id mapped to a node not in the tree');
+  const unknown = call({ project: { id: 'P-uuid-1' }, labels: [{ id: 'L-uuid-9' }] });
+  assert.strictEqual(unknown.status, 2);
+  assert.match(unknown.stderr, /linear\.labels/, 'says where to map a label id');
+  assert.strictEqual(call({ project: { id: 'P-uuid-2' } }).status, 0, 'another project');
+  assert.strictEqual(call({}).status, 0, 'no project');
+});
+
+test('linear.milestones: only issues in those milestones belong to the tree, in the gate and in the snapshot', async () => {
+  const config = { tracker: 'linear', linear: { ...LINEAR.linear, milestones: ['Launch', 'M-uuid-1'] } };
+  const dir = repo({ config });
+  const call = (input) => gate(dir, { tool_name: 'mcp__linear__CreateIssue', tool_input: { title: 'x', project: 'Bookshelf', ...input } });
+  for (const milestone of ['launch', { name: 'Launch' }, { id: 'M-uuid-1' }]) {
+    assert.strictEqual(call({ milestone }).status, 2, JSON.stringify(milestone));
+    assert.strictEqual(call({ milestone, labels: ['search_works'] }).status, 0, JSON.stringify(milestone));
+  }
+  for (const milestone of [undefined, 'Later', { id: 'M-uuid-9' }, { type: 'next' }]) assert.strictEqual(call({ milestone }).status, 0, JSON.stringify(milestone));
+
+  const at = (id, name, mid) => issue(id, 'backlog', [], { projectMilestone: name && { id: mid, name } });
+  const fetch = fakeFetch([linearPage([at('B-1', 'Launch', 'M-uuid-0'), at('B-2', 'Renamed', 'M-uuid-1'), at('B-3', 'Later', 'M-uuid-9'), at('B-4', null)])]);
+  const doc = await tracker('linear').snapshot({ config, fetch, env: { LINEAR_API_KEY: 'k' }, now: NOW });
+  assert.deepStrictEqual(doc.tasks.map((t) => t.id), ['B-1', 'B-2']);
+  assert.match(JSON.parse(fetch.calls[0].opts.body).query, /projectMilestone\s*\{\s*id name\s*\}/);
+});
+
+test('gate (linear): a project URL or slug that ends in the project\'s short id is the same project', () => {
+  const dir = repo({ config: { tracker: 'linear', linear: { project: 'My Books 2' } } });
+  for (const project of ['https://linear.app/acme/project/my-books-2-0a1b2c3d4e5f', 'https://linear.app/acme/project/my-books-2-0a1b2c3d4e5f/overview', 'my-books-2-0a1b2c3d4e5f']) {
+    assert.strictEqual(gate(dir, linCreate({ project })).status, 2, project);
+    assert.strictEqual(gate(dir, linCreate({ project, labels: ['search_works'] })).status, 0, project);
+  }
+  assert.strictEqual(gate(dir, linCreate({ project: 'https://linear.app/acme/project/my-books-0a1b2c3d4e5f' })).status, 0, 'another project');
+});
+
 test('gate (linear): updates, other projects, other tools, no tracker config and an unreadable payload pass', () => {
   const dir = repo({ config: LINEAR });
   assert.strictEqual(gate(dir, linCreate({ id: 'B-1' })).status, 0);
@@ -208,6 +263,120 @@ test('gate (linear): the project can be named by its id (linear.project_id)', ()
   const dir = repo({ config: { tracker: 'linear', linear: { ...LINEAR.linear, project_id: 'p-uuid-1' } } });
   assert.strictEqual(gate(dir, linCreate({ project: 'p-uuid-1' })).status, 2);
   assert.strictEqual(gate(dir, linCreate({ project: 'p-uuid-1', labels: ['search_works'] })).status, 0);
+});
+
+// ---- one config file for several projects (--config) --------------------------------------------
+const shared = (projects) => {
+  const f = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'purpose-shared-')), 'trackers.json');
+  fs.writeFileSync(f, typeof projects === 'string' ? projects : JSON.stringify({ projects }));
+  return f;
+};
+const gateWith = (file, cwd, payload, opts) => run(GATE, ['--config', file], { input: JSON.stringify({ cwd, ...payload }), ...opts });
+const entry = (tree, project) => ({ tree, tracker: 'linear', linear: { project } });
+
+test('gate --config: a call is checked against the tree of the project it creates in, from any folder', () => {
+  const shop = repo();
+  const blog = repo();
+  fs.writeFileSync(path.join(blog, 'purpose-tree.yaml'), TREE.replace(/search_works/g, 'posts_found'));
+  const elsewhere = os.tmpdir();
+  const file = shared([entry(shop, 'Shop'), entry(path.join(blog, 'purpose-tree.yaml'), 'Blog'),
+    { tree: shop, tracker: 'asana', asana: { project: '111', field: 'Purpose' } }]);
+  const call = (project, labels) => gateWith(file, elsewhere, linCreate({ project, labels }));
+  assert.strictEqual(call('Shop', ['search_works']).status, 0);
+  assert.strictEqual(call('Blog', ['posts_found']).status, 0, 'tree may name the file itself');
+  const wrong = call('Blog', ['search_works']);
+  assert.strictEqual(wrong.status, 2, 'a node of another project\'s tree');
+  assert.match(wrong.stderr, /Blog.*posts_found/s);
+  assert.strictEqual(call('Shop').status, 2);
+  assert.strictEqual(call('Unlisted').status, 0);
+  const tasks = (...list) => gateWith(file, elsewhere, { tool_name: 'mcp__asana__create_tasks', tool_input: { tasks: list } }).status;
+  assert.strictEqual(tasks({ project_id: '111', name: 'a' }), 2);
+  assert.strictEqual(tasks({ project_id: '111', name: 'a', custom_fields: { Purpose: 'search_works' } }, { project_id: '222', name: 'b' }), 0);
+  assert.strictEqual(gateWith(file, elsewhere, { tool_name: 'Bash', tool_input: { command: 'ls' } }).status, 0);
+});
+
+test('gate --config: ~ in tree is the home folder; a relative tree starts at the config file', () => {
+  const shop = repo();
+  const home = path.dirname(shop);
+  const f = shared([entry(`~/${path.basename(shop)}`, 'Shop'), entry('here', 'Here')]);
+  fs.cpSync(shop, path.join(path.dirname(f), 'here'), { recursive: true });
+  for (const project of ['Shop', 'Here']) {
+    const call = (labels) => gateWith(f, os.tmpdir(), linCreate({ project, labels }), { env: { ...process.env, HOME: home } });
+    assert.strictEqual(call(['search_works']).status, 0, project);
+    assert.match(call([]).stderr, /serves no purpose/, project);
+  }
+});
+
+test('gate --config: the shared file decides for the projects it lists; the repo\'s own config still guards the others', () => {
+  const shop = repo();
+  const own = repo({ config: { tracker: 'linear', linear: { project: 'Shop' } } });
+  fs.writeFileSync(path.join(own, 'purpose-tree.yaml'), TREE.replace(/search_works/g, 'old_node'));
+  const file = shared([entry(shop, 'Shop')]);
+  assert.strictEqual(gateWith(file, own, linCreate({ project: 'Shop', labels: ['search_works'] })).status, 0, 'in both: the shared file\'s tree');
+  assert.strictEqual(gateWith(file, own, linCreate({ project: 'Shop', labels: ['old_node'] })).status, 2, 'in both: not the repo\'s tree');
+  const notes = repo({ config: LINEAR });
+  assert.strictEqual(gateWith(file, notes, linCreate({})).status, 2, 'only in the repo\'s config');
+  assert.strictEqual(gateWith(file, notes, linCreate({ labels: ['search_works'] })).status, 0);
+  assert.strictEqual(gate(own, linCreate({ project: 'Shop', labels: ['old_node'] })).status, 0, 'without --config the shared file is not read');
+
+  // One Asana call can create in several projects: each task is decided on its own.
+  const asana = (project) => ({ tracker: 'asana', asana: { project, field: 'Purpose' } });
+  const two = shared([{ tree: shop, ...asana('111') }]);
+  const mixed = (b) => gateWith(two, repo({ config: asana('222') }), { tool_name: 'mcp__asana__create_tasks',
+    tool_input: { tasks: [{ project_id: '111', name: 'a', custom_fields: { Purpose: 'search_works' } }, { project_id: '222', name: 'b', custom_fields: b }] } });
+  assert.strictEqual(mixed({}).status, 2);
+  assert.strictEqual(mixed({ Purpose: 'root' }).status, 0);
+
+  // The rest of a mixed call is not let through because the shared file decided a part of it.
+  const good = { project_id: '111', name: 'a', custom_fields: { Purpose: 'search_works' } };
+  const send = (file, cwd, ...tasks) => gateWith(file, cwd, { tool_name: 'mcp__asana__create_tasks', tool_input: { tasks } });
+  for (const config of ['{not json', { tracker: 'asana', asana: {} }]) {
+    const cwd = repo({ config });
+    const r = send(two, cwd, good, { project_id: '222', name: 'b' });
+    assert.strictEqual(r.status, 2, JSON.stringify(config));
+    assert.match(r.stderr, /purpose-tree\.tracker\.json/);
+    assert.strictEqual(send(two, cwd, good).status, 0, 'a call the shared file decides in full does not need the repo\'s config');
+  }
+  const withUnreadable = shared([{ tree: shop, ...asana('111') }, { tree: shop, tracker: 'asana', asana: {} }]);
+  assert.strictEqual(send(withUnreadable, os.tmpdir(), good, { project_id: '333', name: 'c' }).status, 2);
+  assert.strictEqual(send(withUnreadable, os.tmpdir(), good).status, 0);
+});
+
+test('gate --config: a listed tree that is missing or does not parse blocks that project with the reason, and only that project', () => {
+  const good = repo();
+  const bad = repo();
+  fs.writeFileSync(path.join(bad, 'purpose-tree.yaml'), 'root: [unclosed\n  : :\n');
+  const gone = path.join(os.tmpdir(), 'purpose-no-such-folder');
+  const empty = fs.mkdtempSync(path.join(os.tmpdir(), 'purpose-empty-'));
+  const file = shared([entry(gone, 'Gone'), entry(empty, 'Empty'), entry(bad, 'Bad'), { tracker: 'linear', linear: { project: 'Unset' } }, entry(good, 'Good')]);
+  for (const [project, why] of [['Gone', gone], ['Empty', empty], ['Bad', bad], ['Unset', 'tree']]) {
+    const r = gateWith(file, good, linCreate({ project, labels: ['search_works'] }));
+    assert.strictEqual(r.status, 2, project);
+    assert.ok(r.stderr.includes(project) && r.stderr.includes(why) && r.stderr.includes(file), r.stderr);
+  }
+  assert.strictEqual(gateWith(file, good, linCreate({ project: 'Good', labels: ['search_works'] })).status, 0);
+  assert.strictEqual(gateWith(file, good, linCreate({ project: 'Unlisted' })).status, 0);
+});
+
+test('gate --config: a config file or entry that cannot say which project it is for blocks what no other entry decides', () => {
+  const good = repo();
+  for (const [text, why] of [[null, 'no such file'], ['{not json', 'JSON'], ['{}', 'projects'], ['{"projects":[]}', 'projects']]) {
+    const f = text === null ? path.join(os.tmpdir(), 'purpose-no-such.json') : shared(text);
+    const r = gateWith(f, good, linCreate({ labels: ['search_works'] }));
+    assert.strictEqual(r.status, 2, String(text));
+    assert.ok(r.stderr.includes(f) && r.stderr.includes(why), r.stderr);
+    assert.strictEqual(gateWith(f, good, { tool_name: 'Bash', tool_input: {} }).status, 0);
+  }
+  for (const broken of [{ tree: good, tracker: 'nope' }, { tree: good, tracker: 'linear', linear: {} }, 'text']) {
+    const f = shared([broken, entry(good, 'Good')]);
+    assert.strictEqual(gateWith(f, good, linCreate({ project: 'Good', labels: ['search_works'] })).status, 0, 'a listed project is decided by its own entry');
+    const r = gateWith(f, good, linCreate({ project: 'Other', labels: ['search_works'] }));
+    assert.strictEqual(r.status, 2, JSON.stringify(broken));
+    assert.match(r.stderr, /projects\[0\]/);
+  }
+  const noPath = run(GATE, ['--config'], { input: JSON.stringify({ cwd: good, ...linCreate({}) }) });
+  assert.strictEqual(noPath.status, 2);
+  assert.match(noPath.stderr, /--config/);
 });
 
 test('gate (asana): each created task in the project needs the purpose field set to a node; other projects pass', () => {

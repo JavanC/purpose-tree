@@ -175,7 +175,7 @@ test('panel: a card hangs on its task, even when its question names another task
   const named = { ...cards[0], title: `${cards[0].title} (after CB-12)` };
   assert.deepStrictEqual([...L.groupCards([named], { cabin: doc }).byTicket.keys()], ['cabin|CB-14'], 'the task field wins over an id in the question');
   const loose = { ...cards[0], uid: 'cabin:D-9', ticket: '' };
-  assert.deepStrictEqual([...L.groupCards([loose], { cabin: doc }).orphans.keys()], ['cabin'], 'no task: shown at the top of its project');
+  assert.deepStrictEqual([...L.groupCards([loose], { cabin: doc }).orphans.keys()], ['cabin'], 'no task: goes to the list at the bottom, under its project');
   assert.strictEqual(V.answerCommand(cards[0]), 'decide.cjs answer --id D-1 --choice A|B');
 });
 

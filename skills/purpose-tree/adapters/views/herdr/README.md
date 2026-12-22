@@ -48,19 +48,28 @@ node "$PT/adapters/views/cli/view.cjs" --json --all --tasks tasks.json --checks 
 you have none. The panel watches the folder and redraws when a file changes. Remove the demo files
 when you add your own.
 
-An optional `projects.json` in the same folder sets, per project, the tab and the color:
+An optional `projects.json` in the same folder sets, per project, the tab, the color and other names:
 
 ```
-{ "projects": [ { "slug": "shop", "tab": "personal", "space": "Shop", "color": "ansi4" } ] }
+{ "projects": [ { "slug": "shop", "tab": "personal", "space": "Shop", "color": "ansi4", "aliases": ["Storefront"] } ],
+  "tab_names": { "work": "Company" },
+  "personal_spaces": ["laptop/"] }
 ```
 
-`tab` is `work` (the default) or `personal`. `space` names the Herdr space whose color the project
-takes, when its name differs from the project's. `color` (`ansi1`–`ansi6`) is for a project with no
-space.
+- `tab` is `work` (the default) or `personal`.
+- `space` names the Herdr space whose color the project takes, when its name differs from the project's.
+- `color` (`ansi1`–`ansi6`) is for a project with no space.
+- `aliases` are more names a card may call the project by. Case, spaces and punctuation do not matter;
+  its slug and `space` always count.
+- `tab_names` renames the two tabs.
+- `personal_spaces` lists the start of Herdr space ids (`<machine>/` for a remote machine's) that open on
+  Personal. Elsewhere the panel opens on Work. Once you pick a tab in a space, that space keeps it.
 
 ## What it shows
 
-- **Two tabs**, Work and Personal. A tab's name turns red when a card in it waits on you.
+- **Two tabs**, Work and Personal. A tab's name is red when a card in it waits on you, and then one of its
+  projects is red or the list of loose cards at the bottom has one. Clicking a red tab opens it and
+  selects the first card from the top, scrolled into view; clicking a tab that is not red only opens it.
 - **A row per project**, one open at a time. Drag a row to reorder the tab. The dot is the number of
   open tasks; a ring spins while any is active.
 - **Project colors** follow the Spaces sidebar: a project named like a space takes that space's color.
@@ -78,8 +87,11 @@ space.
   task, one button per option with what it costs, then **Other…** and **Details** (asked date, the
   purpose path, the `decide.cjs` command; closed until you open it). The panel writes nothing:
   pressing an option shows the command that records that answer.
-- **At the bottom**: tasks that name no purpose, and tasks naming a purpose that is not in the tree.
-  The other two rows (new purpose, label mismatch) stay at 0: the view json has no such tasks.
+- **At the bottom**, two lists, each drawn only when it has something:
+  - **Cards not tied to a purpose**: open cards with no task in a tree, under their project's name. A card
+    whose project the panel does not know is listed too, in both tabs, so no card goes missing.
+  - **Tasks to sort out**, for the open project: tasks that name no purpose, name one that is not in the
+    tree, wait on a draft purpose, or whose label and text disagree. Each line says which.
 
 ## Cards from other mods
 
@@ -94,7 +106,8 @@ each press back. Herdr mods cannot import each other, so the channel is Herdr's 
   whenever what the card says changes), `ticket` (the task it hangs on), `project`, `text`, `reply`
   (show **Other…**), `note`, `details`, `links` (files the panel shows inside the card, read as given:
   the mod decides which files a card may open), `state` (`sent` hides it, `waiting` shows that a reply
-  is awaited) and `error`. A notice is one line above the footer with an optional `action` button.
+  is awaited), `error`, `fallback` (project names to try, in order, when neither `ticket` nor `project`
+  places the card) and `unplaced` (`hide` leaves the card out when it fits no project). A notice is one line above the footer with an optional `action` button.
 - A press is appended to `shared("purpose-tree.requests")` as `{ seq, at, plugin, uid, rev, button, index }`
   (or `text` for **Other…**, `notice` for a notice's button), then the panel runs `<mod name>.request`,
   which reaches the mod's `nextCommand()`. The mod acts on `button` (the label pressed), refuses a press

@@ -125,6 +125,14 @@ Purposes, at any level, change only when you confirm them; the AI proposes imple
 
 ## What's New
 
+### skills-2026-12-22
+
+- **Gate: act on this if you use Linear.** Newer Linear MCP servers create issues with a tool named `CreateIssue`, which the gate did not check. Update, then add `CreateIssue` to the `matcher` in your hook settings (see the [gate README](skills/purpose-work/adapters/gates/claude-code/README.md)); without it the hook never runs. These servers name projects and labels by id, so list the ids in the new `linear.aliases` and `linear.labels`
+- **Gate: several projects** — if an agent creates tasks for several projects from one folder, list them in one file and run the hook with `--config <file>` ([how](skills/purpose-work/adapters/gates/claude-code/README.md), "Several projects from one place"). One project needs no change
+- **Linear tracker** — `linear.milestones` limits the tree to the issues of some milestones, in the snapshot and in the gate. A project URL that ends in Linear's short id is recognized
+- **herdr panel** — cards tied to no purpose are in one section at the bottom, under their project's name. Clicking a red tab selects the first card that waits for you on it and scrolls to it. A red tab always has a red project or a card in that section. `projects.json` takes `aliases` (more names a card may call a project by) and `tab_names` (the names of the two tabs)
+- **Known issues** (to be fixed in a later release) — `review.cjs --run-checks` clears the awaiting-check mark of a node with no health check while it collects facts, before you answer; the gate lets a new Linear task through when the call names the project by an id the config does not list
+
 ### skills-2026-12-21
 
 - **BREAKING — the skill names changed.** The 12-18 release said the names stay; this one changes them. `purpose-sync` is now `purpose-reconcile`, and building a first tree moved from `purpose-review` to the new `purpose-plant`. `purpose-sync` stays for this release as an alias that calls `purpose-reconcile`; the next release removes it. The summary line still starts with `purpose-sync:`, so scripts that count it keep working

@@ -53,14 +53,14 @@ function createCall(toolName, input, config) {
   if (!input || typeof input !== 'object') return null;
   const list = Array.isArray(input.tasks) ? input.tasks : [input];
   const out = [];
-  for (const t of list) {
+  for (const [task, t] of list.entries()) { // task: which of the call's tasks this is
     if (!t || typeof t !== 'object') continue;
     const project = String(t.project_id || t.project || input.default_project || input.project_id || input.project || '');
     if (project !== s.project) continue;
     const cf = t.custom_fields && typeof t.custom_fields === 'object' ? t.custom_fields : {};
     const raw = (s.fieldGid && cf[s.fieldGid] != null) ? cf[s.fieldGid] : cf[s.field]; // keyed by gid or by name
     const labels = raw == null ? [] : [s.options[String(raw)] || String(raw)];
-    out.push({ labels, where: `Asana project ${s.project}`, how: `set the ${s.field} field`, name: t.name || '' });
+    out.push({ task, labels, where: `Asana project ${s.project}`, how: `set the ${s.field} field`, name: t.name || '' });
   }
   return out.length ? out : null;
 }

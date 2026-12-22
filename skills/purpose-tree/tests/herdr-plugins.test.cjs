@@ -36,7 +36,7 @@ test('plugin cards: fresh cards of each plugin are read and normalized; sent, st
     key: 'pt-a:u1', plugin: 'pt-a', uid: 'u1', id: 'D1', title: 'Ship the new search?', ticket: 'CB-12', project: 'cabin', text: 'more words',
     buttons: [{ label: 'A', desc: 'now', star: true }, { label: 'B', desc: '', star: false }],
     reply: true, note: 'last reply', details: ['asked 12/20'], links: [{ label: 'notes.md', path: '/home/u/notes.md', machine: null }],
-    state: '', error: '', rev: '',
+    state: '', error: '', rev: '', fallback: [], unplaced: '',
   });
   assert.strictEqual(pluginCards({ 'pt-a': { at: NOW, cards: [card({ rev: 'r7' })] } }, NOW)[0].rev, 'r7', 'a card keeps its revision');
   assert.strictEqual(cs[1].id, '', 'a card may have no id');

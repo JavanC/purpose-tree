@@ -125,6 +125,14 @@ npx skills update -g      # 全域安裝；專案內安裝用 -p
 
 ## 最新更新
 
+### skills-2026-12-22
+
+- **開票檢查：用 Linear 的人要動手。** 新版 Linear MCP 開票的工具叫 `CreateIssue`，舊的 gate 不會檢查它。更新後，在 hook 設定的 `matcher` 加上 `CreateIssue`（見 [gate README](../../skills/purpose-work/adapters/gates/claude-code/README.md)）；沒加的話 hook 不會跑。這些 server 用 id 指定專案和標籤，所以要把 id 列進新的 `linear.aliases` 和 `linear.labels`
+- **開票檢查：多個專案** — agent 在同一個資料夾替好幾個專案開票時，把專案列在一個檔，hook 加上 `--config <檔案>`（[做法](../../skills/purpose-work/adapters/gates/claude-code/README.md)的「Several projects from one place」）。只有一個專案的不用改
+- **Linear tracker** — `linear.milestones` 讓目的樹只收某幾個 milestone 的票，snapshot 和 gate 都照這個設定。結尾帶 Linear 短 id 的專案 URL 也認得了
+- **herdr 面板** — 沒掛到目的的卡合成一區放在最下面，標出屬於哪個專案。點紅色分頁會選到那一頁第一張等你的卡，並捲到它的位置。分頁變紅時，一定有紅色的專案，或最下面那一區有卡。`projects.json` 可以寫 `aliases`（卡片對專案的其他叫法）和 `tab_names`（兩個分頁的名稱）
+- **已知問題**（之後的版本修）— `review.cjs --run-checks` 收集事實時，就把沒有健康檢查的節點的待驗標記清掉，不等你回答；工具用設定裡沒列的 id 指定專案時，gate 會放行新的 Linear 任務
+
 ### skills-2026-12-21
 
 - **BREAKING — skill 名稱改了。** 12-18 那版說名稱不變，這版改了：`purpose-sync` 改名 `purpose-reconcile`，建第一棵樹從 `purpose-review` 搬到新的 `purpose-plant`。`purpose-sync` 這一版還留著，當成呼叫 `purpose-reconcile` 的別名，下一版移除。摘要行照舊以 `purpose-sync:` 開頭，靠它統計的腳本不受影響

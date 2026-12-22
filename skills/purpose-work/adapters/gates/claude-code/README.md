@@ -18,7 +18,7 @@ Only the label or field counts. A purpose written in the description does not.
   "hooks": {
     "PreToolUse": [
       {
-        "matcher": "mcp__.*__(save_issue|create_issue|create_tasks|create_task)",
+        "matcher": "mcp__.*__(save_issue|create_issue|CreateIssue|create_tasks|create_task)",
         "hooks": [{ "type": "command", "command": "node <purpose-work>/adapters/gates/claude-code/gate.cjs" }]
       }
     ]
@@ -26,9 +26,54 @@ Only the label or field counts. A purpose written in the description does not.
 }
 ```
 
+This is all one project needs, and all several projects need when each one's tasks are created from
+inside its own folder.
+
+## Several projects from one place
+
+When an agent creates tasks for several projects from one folder, the repo it works in is not the project
+the task is for. List the projects in one file, `~/.config/purpose-tree/trackers.json`:
+
+```json
+{
+  "projects": [
+    { "tree": "~/code/shop", "tracker": "linear", "linear": { "project": "Shop", "aliases": ["<project id>"] } },
+    { "tree": "~/code/blog", "tracker": "asana", "asana": { "project": "<project gid>", "field": "Purpose" } }
+  ]
+}
+```
+
+Each entry is that repo's `purpose-tree.tracker.json` plus `tree`: the folder that holds the purpose tree, or
+the tree file. `~` is your home folder; a relative path starts at this file's folder. Point the hook at it in
+`~/.claude/settings.json`, with the same matcher as above:
+
+```
+node <purpose-work>/adapters/gates/claude-code/gate.cjs --config ~/.config/purpose-tree/trackers.json
+```
+
+The file can be anywhere; this place belongs to no single repo, and reinstalling the skills does not touch it.
+The gate reads it only when the hook names it.
+
+**For the agent setting this up:** read `purpose-tree.tracker.json` in each repo the human names, add `tree`
+to each, and show the whole file and the hook. Write them only after the human agrees. Leave the repos' own
+files where they are (`snapshot.cjs` reads them), and remove the gate hook from those projects'
+`.claude/settings.json`, or both hooks run and both must pass. Then create a task with no purpose in one
+project and see it blocked.
+
+Which config decides:
+
+- The first entry that matches the project a task is created in. A repo's own config for the same project is
+  not used.
+- A project no entry matches is checked against the config of the repo the agent works in, if it has one.
+- An entry whose `tree` is missing or does not parse blocks new tasks in that project and says why. The other
+  projects are not affected.
+- An entry that does not say which project it is for (an unknown tracker, no `project`) blocks the new tasks
+  no other config decides. A shared file that is missing or does not parse blocks every new task.
+
 ## What it lets through, and what it blocks
 
-- Through: updates (a Linear call with an `id`), other projects, other tools, a repo with no tree or no
+- Through: updates (a Linear call with an `id`, or the `UpdateIssue` tool), other projects, a milestone not in
+  `linear.milestones` when that is set, other tools, a repo with no tree or no
   tracker config, a payload that is not JSON.
 - Through: everything when the config names `local`. The gate guards only the tracker in the config.
 - Blocked, with the reason: a create call in a repo whose `purpose-tree.tracker.json` does not parse,
@@ -41,11 +86,13 @@ It reads no network and needs no token: it checks the tool call against the tree
 
 - Linear labels are matched by name; the gate cannot see a label's group. This holds because Linear
   keeps label names unique within a team: keep labels named after nodes in the Purpose group only.
-  A call that passes label ids instead of names is blocked; pass names.
-- The project is matched exactly by name (any case), or in a URL by the segment after `/project/`;
-  set `linear.project_id` for calls that pass the project's id.
+  A label given by id is blocked unless `linear.labels` maps that id to a node.
+- The project is matched by name (any case) or by its Linear URL. **A project given by an id the config
+  does not list passes**: the gate cannot tell it from another project. Newer Linear servers send only
+  the id, so put it in `linear.project_id` (or `linear.aliases`, a list).
 - A create call the gate fails to check (a malformed label list, say) is blocked with the reason.
-- Only tools named `mcp__<server>__save_issue`, `create_issue`, `create_tasks` or `create_task` are
-  checked. A connector whose tools are named differently is not guarded.
+- Only tools named `mcp__<server>__save_issue`, `create_issue`, `CreateIssue`, `create_tasks` or
+  `create_task` are checked. A connector whose tools are named differently is not guarded, and a server
+  can rename its tools: after an update, try to create a task with no purpose and see it blocked.
 - Asana option gids are mapped to nodes through `options` in the config; a call that passes the option
   name works without it.

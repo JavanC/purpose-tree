@@ -3,17 +3,18 @@
 // 「近期／全期」：近期＝只列近期票（逾期、N+2 個工作日內到期、進行中、待決策、今天完成），數字只算列出的票；「分枝／全樹」：分枝＝沒票的目的不列。
 // 圓點：實心底＋白字是子樹票數；外圈在轉＝有進行中；沒票的整列灰；planned 虛線圈。點圓點收合。
 // 點目的或票＝選擇它（同時一個）：根到它的路徑線變前景色、路徑上每個目的的說明展開、被選的那列加底色；點空白處取消。
-// 票尾的連結圖示才開 Linear（審查清單的票仍整列可點）。卡在某人決定的票標色。底部是需驗的三種票。
+// 票尾的連結圖示才開 Linear（審查清單的票仍整列可點）。卡在某人決定的票標色。
+// 最下面固定兩區：沒掛到目的的卡（整個分頁合一區）、目的要整理的票（展開的專案）；沒有就不畫。
 // 不打 API；資料夾變動（watchFolder）自動重畫。格式：references/contract.md「The view json」。
 // layout 可傳 props.dir 換資料夾、props.lang 選 en／zh-TW。
 import { View, div, svg } from "gpui-kit";
-import { v_flex, h_flex, InputState, Input } from "gpui-base";
+import { v_flex, h_flex, InputState, Input, ScrollHandle } from "gpui-base";
 import { theme, home, appHome, readTextFile, watchFolder, exec, props, spaces, shared, setShared, run } from "herdr";
 import { CARDS_KEY, REQUESTS_KEY, ACK_MS, pluginCards, pluginNotices, pluginErrors, addRequest, settlePending, maxSeen } from "./plugins.js";
 import { docFromView, todayFromViews, cardsFromView, answerHint, VIEW_SRC } from "./view-data.js";
 import { W, setLang } from "./words.js";
-import { parseDoc, dot, ticketDot, visibleRows, ticketLabel, groupCards, flaggedNodes, scopeDoc, parseViews, viewFor, migrateViews, viewLabel, viewState, ticketBucket, toggleNode, REVIEW_KINDS, suggestion, projectsFrom, pickProject, projectLabel, parseCollapsed, spaceColor, projectDotColor, projectNameTone, nodeTone, cardTitle, dedupeTicket, orderTickets, ticketSpinTone, TICKET_MARK, selectNode, selectTicket, pathMarks, shortDate, ticketTail, FLOW, flowFrames, cellFrames, cellsFor, ROW, LINE, CORNER_H, SEG_START, decideCard, switchStyle, tabTicketCount, statusColors, cardsVisible, parseOrder, applyOrder, reorder, dropLine, tabFlagged, decideTicket, autoPick, firstDecideTicket, firstPickTicket, pickInNode, clickPurpose, revealPath, buttonText, wrapUnits, OTHER, shortIds, dragNext, dropOn, parseSpaceMap, parseKept, detailsOpen, parseColorMap, projectFills } from "./logic.js";
-import { ymd, bucket, tabFor, parseTabs, projectInTab, isPersonalSource, parseToday, parseTabMap } from "./today.js";
+import { parseDoc, dot, ticketDot, visibleRows, ticketLabel, groupCards, flaggedNodes, scopeDoc, parseViews, viewFor, migrateViews, viewLabel, viewState, ticketBucket, toggleNode, reviewList, parseNames, looseCards, projectFlagged, firstTabCard, projectsFrom, pickProject, projectLabel, parseCollapsed, spaceColor, projectDotColor, projectNameTone, nodeTone, cardTitle, dedupeTicket, orderTickets, ticketSpinTone, TICKET_MARK, selectNode, selectTicket, pathMarks, shortDate, ticketTail, FLOW, flowFrames, cellFrames, cellsFor, ROW, LINE, CORNER_H, SEG_START, decideCard, switchStyle, tabTicketCount, statusColors, cardsVisible, parseOrder, applyOrder, reorder, dropLine, tabFlagged, decideTicket, autoPick, firstPickTicket, pickInNode, clickPurpose, revealPath, buttonText, wrapUnits, OTHER, shortIds, dragNext, dropOn, parseSpaceMap, parseKept, detailsOpen, parseColorMap, projectFills } from "./logic.js";
+import { ymd, bucket, tabFor, parseTabs, projectInTab, isPersonalSource, parseToday, parseTabMap, parsePanel } from "./today.js";
 
 const DIR = "purpose-tree"; // 在 herdr 的 app 資料夾底下
 const CONFIG = "projects.json"; // 在資料夾裡：專案的 tab（指定分頁）與 space 欄位；跟樹資料一起重讀，沒有也行
@@ -39,7 +40,9 @@ export default class PurposeTree extends View {
     // 測試用（跟 props.dir 一樣只給 layout）：props.select＝"目的 id" 或 "目的 id|票號"，啟動時就選好，截圖用
     const pre = props()?.select;
     if (typeof pre === "string" && pre) { const [node, ticket] = pre.split("|"); this.sel = ticket ? { node, ticket } : { node }; }
-    this.review = null;
+    this.looseSel = null; // 自動選到的卡在最下面那區時，它的 key（標出來）；跟 this.sel 同時只有一個
+    this.looseShut = false; this.reviewOpen = false;
+    this.names = new Map(); this.panel = parsePanel(null); // projects.json 的專案別名、分頁名稱、預設個人分頁的 space
     const get = (k) => { try { return localStorage.getItem(k); } catch { return null; } };
     this.open = get("project") ?? "";
     this.tabs = parseTabs(get("tabs")); // 每個 space 各自記公司／個人
@@ -53,6 +56,7 @@ export default class PurposeTree extends View {
     this.viewCards = []; // 決策卡：load() 從各專案的 decisions[] 讀
     this.asking = null; this.err = ""; this.hint = "";
     this.pending = {}; // 按了、plugin 還沒看到的卡（藏起來，連按不會送兩次）：卡片 key → { plugin, seq, at }
+    this.listScroll = ScrollHandle.new(); this.looseScroll = ScrollHandle.new(); // 專案清單、最下面那區
     this.input = InputState.new({ placeholder: W.otherPlaceholder });
     this.input.on("submit", (_e, cx) => this.submitAsk(cx));
     cx.spawn(async (cx) => { for (;;) { await new Promise((res) => cx.timer.after(60000, () => res())); cx.notify(); } }); // 跨午夜重判逾期
@@ -72,7 +76,8 @@ export default class PurposeTree extends View {
           // 可給陣列依序點（例：["homunculus","homunculus"]＝先收起、再點紅字專案名稱跳第一張票，回饋 9 截圖用）
           for (const p of [props().click].flat()) {
             await new Promise((res) => cx.timer.after(800, () => res()));
-            this.openProject(p, cx);
+            // "tab:work"／"tab:personal"＝點分頁
+            if (p.startsWith("tab:")) this.openTab(p.slice(4), this.sid, cx); else this.openProject(p, cx);
           }
         }
         // props.pick＝"<卡片編號>|<按鈕>"：截圖／端到端用，模擬按卡片按鈕（"<編號>|" 後面接文字＋"?" 結尾＝送「其他…」的文字），
@@ -119,6 +124,8 @@ export default class PurposeTree extends View {
     this.tabMap = tabMap;
     this.spaceMap = spaceMap;
     this.colorMap = parseColorMap(cfg);
+    this.names = parseNames(cfg);
+    this.panel = parsePanel(cfg);
     this.loading = false;
     if (this.open && !projects.includes(this.open)) this.open = pickProject(projects, "");
     if (this.open === "" && !this.closedByUser) this.open = pickProject(projects, "");
@@ -176,22 +183,57 @@ export default class PurposeTree extends View {
     const wasOpen = this.cur === p;
     this.closedByUser = wasOpen;
     this.open = wasOpen ? "" : p;
-    this.sel = null; this.review = null;
-    // 點還沒展開的紅字或轉圈中專案：等同點它畫面上第一張紅字票（沒有紅字才挑第一張轉圈票），收起的祖先打開，清單捲回頂端
+    this.sel = null; this.looseSel = null;
+    // 點還沒展開的紅字或轉圈中專案：先選讓它變紅的第一張卡（跟點分頁同一條規則），再來是等人但沒有卡的票，最後第一張轉圈票
     const vdoc = this.viewDoc(p);
     if (autoPick({ wasOpen, flagged: this.projFlag?.(p), busy: Boolean(vdoc && dot(vdoc.nodes.get(vdoc.root)).busy) })) {
-      const doc = vdoc;
-      const info = (id) => this.todayById?.get(id) ?? null;
-      const pick = doc && firstPickTicket(doc, (tk) => decideTicket(tk, info(tk.id), Boolean(this.group?.byTicket.has(`${p}|${tk.id}`))), (tk) => !(tk.done || info(tk.id)?.done) && info(tk.id)?.working === true, (l) => orderTickets(l, info));
-      if (pick) {
-        this.sel = pick; this.selProj = p;
-        const c = revealPath(this.collapsed[p], doc, pick.node);
-        if (c) this.collapsed[p] = c;
-        this.listKey = (this.listKey ?? 0) + 1; // 一般捲動區沒有「捲到某列」的 API；捲動位置跟著 id 記，換 id＝回到頂端
-      }
+      const info = (id) => this.todayById?.get(id) ?? null, order = (l) => orderTickets(l, info);
+      const hit = this.group && firstTabCard({ ...this.group, stray: [] }, [p], () => vdoc, order);
+      const pick = !hit && vdoc && firstPickTicket(vdoc, (tk) => decideTicket(tk, info(tk.id), false), (tk) => !(tk.done || info(tk.id)?.done) && info(tk.id)?.working === true, order);
+      if (hit) this.goTo(hit);
+      else if (pick) this.goTo({ project: p, ...pick });
     }
     this.save();
     cx.notify();
+  }
+
+  // 選到一張卡（firstTabCard 的結果）：在樹裡＝展開那個專案、選那張票、收起的祖先打開；在最下面那區＝打開那區、標出那張。
+  // reveal：下一次畫的時候把它捲進畫面，只捲一次（之後使用者自己捲，重畫不拉回來）
+  goTo(hit) {
+    this.reveal = true;
+    if (hit.card) {
+      this.sel = null; this.looseSel = hit.card; this.looseShut = false;
+      return;
+    }
+    const p = hit.project;
+    this.open = p; this.closedByUser = false;
+    this.sel = { node: hit.node, ticket: hit.ticket }; this.selProj = p; this.looseSel = null;
+    const c = this.docs[p]?.doc && revealPath(this.collapsed[p], this.docs[p].doc, hit.node);
+    if (c) this.collapsed[p] = c;
+  }
+
+  // 點分頁：切過去，再選那一頁由上到下第一張等人的卡；沒有就只切頁，不動選取
+  openTab(id, sid, cx) {
+    this.regroup(); // 用此刻的卡：剛被答掉、還沒重畫的卡不會被選到
+    this.tabs[sid] = id;
+    const info = (tid) => this.todayById?.get(tid) ?? null;
+    const hit = firstTabCard(this.group, this.tabProjects(id), (p) => this.viewDoc(p), (l) => orderTickets(l, info));
+    if (hit) this.goTo(hit);
+    this.save();
+    cx.notify();
+  }
+
+  // 一個分頁的專案，照畫面順序
+  tabProjects(tab) { return applyOrder(this.projects.filter((p) => this.inTab(p, tab)), this.order[tab]); }
+
+  // 決策卡掛到票：全部專案一起分，兩個分頁各取自己的（分頁紅、專案紅、最下面那區用同一份）
+  regroup() {
+    const cards = this.openCards();
+    const docsOf = (ps) => Object.fromEntries(ps.filter((p) => this.docs[p]?.doc).map((p) => [p, this.docs[p].doc]));
+    this.allCards = cards;
+    // 長數字票號的短號：整個面板一份對照表，撞號判斷涵蓋所有專案的樹上票與審查清單；卡片寫的短號也用同一份反查
+    this.short = shortIds(Object.values(docsOf(this.projects)).flatMap((d) => [...[...d.nodes.values()].flatMap((n) => n.tickets.map((x) => x.id)), ...Object.values(d.review ?? {}).flat().map((x) => x.id)]));
+    this.group = groupCards(cards, docsOf(this.projects), this.short, this.names);
   }
 
   // 三個開關（每個專案各自記）。先把舊收合狀態遷移成新記錄（view），再翻一個。
@@ -229,11 +271,11 @@ export default class PurposeTree extends View {
     const pick = doc && pickInNode(doc, id, (tk) => decideTicket(tk, info(tk.id), Boolean(this.group?.byTicket.has(`${p}|${tk.id}`))), (tk) => !(tk.done || info(tk.id)?.done) && info(tk.id)?.working === true, (l) => orderTickets(l, info));
     const next = clickPurpose(this.sel, id, pick);
     if (!next && this.tkOpen[this.cur]?.includes(id)) this.tkOpen[this.cur] = this.tkOpen[this.cur].filter((x) => x !== id);
-    this.sel = next; this.selProj = this.cur;
+    this.sel = next; this.selProj = this.cur; this.looseSel = null;
     if (next && pick && next === pick) {
       const c = revealPath(this.collapsed[p], doc, pick.node);
       if (c) this.collapsed[p] = c;
-      this.listKey = (this.listKey ?? 0) + 1;
+      this.reveal = true;
     }
     this.save();
     cx.notify();
@@ -241,7 +283,7 @@ export default class PurposeTree extends View {
 
   // 點票本身＝選中這張票（開 Linear 只走票尾的連結圖示）；再點取消
   toggleTicketSel(nodeId, ticketId, cx) {
-    this.sel = selectTicket(this.sel, nodeId, ticketId); this.selProj = this.cur;
+    this.sel = selectTicket(this.sel, nodeId, ticketId); this.selProj = this.cur; this.looseSel = null;
     cx.notify();
   }
 
@@ -252,9 +294,9 @@ export default class PurposeTree extends View {
     if (this.loading) return shell().child(note(W.loading, t.dim));
     const sp = spaces(), colors = shared("space.colors");
     const sid = sp.find((x) => x.active)?.id ?? "";
-    const tab = props()?.tab === "personal" || props()?.tab === "work" ? props().tab : tabFor(this.tabs, sid); // props.tab：截圖用，跟 props.select 一樣只給 layout
-    const shown = applyOrder(this.projects.filter((p) => this.inTab(p, tab)), this.order[tab]);
-    this.tab = tab; this.shown = shown; // 拖曳放開時用
+    const tab = props()?.tab === "personal" || props()?.tab === "work" ? props().tab : tabFor(this.tabs, sid, this.panel.personalSpaces); // props.tab：截圖用，跟 props.select 一樣只給 layout
+    const shown = this.tabProjects(tab);
+    this.sid = sid; this.tab = tab; this.shown = shown; // 拖曳放開時用
     // 目前展開的專案不屬於這個分頁：改展開分頁裡的第一個（不寫回記憶，切回來又是原本那個）
     const openP = this.open === "" || shown.includes(this.open) ? this.open : shown[0] ?? "";
     this.cur = openP; // 目前實際顯示的專案（this.open 只記使用者的選擇，不被分頁篩選改寫）
@@ -266,18 +308,15 @@ export default class PurposeTree extends View {
     const settled = settlePending(this.pending, this.plugins(), Date.now());
     this.pending = settled.pending;
     if (settled.expired.length) this.err = settled.expired.map(W.noAnswer).join(" ");
-    // 決策卡掛到票：只看分頁內的專案；this.group 給下面各列取用
-    const cards = this.openCards();
-    this.allCards = cards;
-    // 票號短號（AS-末4碼）：整個面板一份對照表，撞號判斷涵蓋所有專案的樹上票與審查清單；卡片寫的 AS-號也用同一份反查
-    this.short = shortIds(Object.values(this.docs).flatMap((d) => d?.doc ? [...[...d.doc.nodes.values()].flatMap((n) => n.tickets.map((x) => x.id)), ...Object.values(d.doc.review ?? {}).flat().map((x) => x.id)] : []));
-    this.group = groupCards(cards, Object.fromEntries(shown.filter((p) => this.docs[p]?.doc).map((p) => [p, this.docs[p].doc])), this.short);
+    this.regroup();
+    const loose = looseCards(this.group, shown);
+    if (this.looseSel && !loose.some((g) => g.cards.some((c) => c.key === this.looseSel))) this.looseSel = null;
     const keys = (p) => new Set([...this.group.byTicket.keys()].filter((k) => k.startsWith(`${p}|`)).map((k) => k.slice(p.length + 1)));
     this.flagged = this.docs[openP]?.doc ? flaggedNodes(this.docs[openP].doc, keys(openP)) : new Set();
     this.todayById = new Map((this.today.items ?? []).map((i) => [i.id, i]));
     // props.working：截圖用（同 props.plugins），把這幾張票當成有 agent 在做
     for (const id of props()?.working ?? []) this.todayById.set(id, { id, title: "", due: "", flags: [], ...this.todayById.get(id), working: true });
-    this.projFlag = (p) => keys(p).size > 0 || (this.group.orphans?.get(p)?.length ?? 0) > 0;
+    this.projFlag = (p) => projectFlagged(this.group, p);
     // 樹線（同 Spaces 側欄的 space 色）；沒有同名 space：設定檔的 color，再沒有就照側欄分配新 space 的規則給色
     const spaceFills = Object.fromEntries(this.projects.flatMap((p) => { const c = spaceColor(p, sp, colors, { name: this.spaceMap[p], theme: t }); return c ? [[p, c]] : []; }));
     const { fills, kept } = projectFills(this.projects, spaceFills, this.colorMap, this.colorKept);
@@ -286,17 +325,24 @@ export default class PurposeTree extends View {
       try { localStorage.setItem("colors", JSON.stringify(kept)); } catch { /* 存不了：這次照算，下次再存 */ }
     }
     this.fill = Object.fromEntries(this.projects.map((p) => [p, fills[p] ?? FILL]));
+    const blocks = shown.map((p) => this.projectBlock(p, t, openP, shown)), looseArea = this.looseFooter(shown, t);
+    if (this.reveal) {
+      // scroll_to_item 只認捲動區的直接子元素：展開的專案在被選的那列切開（projectBlock），那列是它的第二塊
+      if (this.sel && this.selRow > 0) this.listScroll.scroll_to_item(blocks.slice(0, shown.indexOf(openP)).flat().length + 1);
+      else if (this.looseSel && this.looseRow > 0) this.looseScroll.scroll_to_item(this.looseRow);
+      this.reveal = false;
+    }
     return shell()
       .child(this.modeBar(t, tab, sid, Boolean(cur?.doc)))
-      .child(v_flex().id(`pt-list-${this.listKey ?? 0}`).flex_1().min_h(0).pb(8).overflow_y_scroll()
+      .child(v_flex().id("pt-list").flex_1().min_h(0).pb(8).overflow_y_scroll().track_scroll(this.listScroll)
         .on_click((_e, cx) => {
           if (this.dropped) { this.dropped = false; return; } // 剛放開拖曳：這次點擊不算點空白
-          if (this.sel) { this.sel = null; cx.notify(); } // 點空白處取消選擇（各列的點擊都有 stop_propagation）
+          if (this.sel || this.looseSel) { this.sel = null; this.looseSel = null; cx.notify(); } // 點空白處取消選擇（各列的點擊都有 stop_propagation）
         })
         // 在專案以外的地方放開、或拖出面板：取消拖曳
         .on_mouse_up("left", (_e, cx) => { if (this.drag) { this.drag = null; cx.notify(); } })
         .on_hover((hovered, cx) => { if (!hovered && this.drag) { this.drag = null; cx.notify(); } })
-        .children([...(this.projects.length ? [] : [note(docFromView(null).err, t.dim)]), ...shown.map((p) => this.projectBlock(p, t, openP, shown))]))
+        .children([...(this.projects.length ? [] : [note(docFromView(null).err, t.dim)]), ...blocks.flat()]))
       .children([this.err, ...pluginErrors(this.plugins(), Date.now())].filter(Boolean).map((m) => div().px(14).py(6).text_size(11).text_color(t.blocked).child(m)))
       // 按了 view json 卡片的選項：面板不寫入，這裡顯示記下答案的指令
       .when(Boolean(this.hint), (el) => el.child(h_flex().id("pt-hint").px(14).py(6).flex_wrap().text_size(11).text_color(t.muted).cursor_pointer()
@@ -306,7 +352,8 @@ export default class PurposeTree extends View {
         .child(div().flex_1().child(n.text))
         .when(Boolean(n.action), (el) => el.child(div().id(`pt-notice-act-${n.key}`).px(6).rounded(4).bg(t.hover).cursor_pointer().child(n.action)
           .on_click((_e, cx) => { cx.stop_propagation(); this.pressNotice(n, cx); })))))
-      .when(Boolean(cur?.doc), (el) => el.child(this.reviewFooter(cur.doc, t)));
+      .children(looseArea)
+      .children(cur?.doc ? this.reviewFooter(cur.doc, t) : []);
   }
 
   // ───── 決策卡片 ─────
@@ -400,6 +447,7 @@ export default class PurposeTree extends View {
     const open = detailsOpen(this.detailOpen, c.key, props()?.details);
     const hasDetail = details.length > 0 || links.length > 0;
     return v_flex().id(`pc-${c.key}`).gap(4).py(6).pl(8).pr(6).my(2).rounded(8).bg(dc.fill)
+      .border_1().border_color(this.looseSel === c.key ? dc.title : dc.fill) // 最下面那區被選到的卡：框線標出；平常框線同底色，版面不跳
       .on_click((_e, cx) => cx.stop_propagation()) // 卡片空白處不當作「點空白取消選擇」
       .child(h_flex().flex_wrap().text_size(12.5).font_semibold().text_color(dc.title) // 跟按鈕同一套折行，標點不落行首
         .children(wrapUnits(cardTitle(c, ticketId, ticketTitle)).map((u) => div().flex_none().child(u))))
@@ -434,22 +482,22 @@ export default class PurposeTree extends View {
   // 右上三個開關（每個專案各自記）：開＝亮底，關＝暗
   modeBar(t, tab, sid, hasDoc) {
     const count = (tabId) => tabTicketCount(this.projects.filter((p) => this.inTab(p, tabId)).map((p) => this.viewDoc(p)));
-    // 分頁裡有卡在某人決定的票（同專案名變紅的判斷）：標籤字用 statusColors(t).decide
-    const flagged = (id) => tabFlagged(this.allCards, Object.fromEntries(this.projects.filter((p) => this.inTab(p, id) && this.docs[p]?.doc).map((p) => [p, this.docs[p].doc])));
+    // 分頁裡有專案紅，或最下面那區有卡：標籤字用 statusColors(t).decide
+    const flagged = (id) => tabFlagged(this.group, this.tabProjects(id));
     const pill = (id, label, n) => {
       const on = tab === id;
       return h_flex().id(`pt-tab-${id}`).h(26).px(10).gap(6).items_center().rounded(7).text_size(12.5).cursor_pointer()
         .when(on, (el) => el.bg(t.selected).text_color(t.foreground).font_medium())
         .when(!on, (el) => el.text_color(t.muted).hover((s) => s.bg(t.hover)))
         .child(flagged(id) ? div().text_color(statusColors(t).decide).child(label) : label).when(n > 0, (el) => el.child(div().text_size(11).text_color(t.dim).child(String(n))))
-        .on_click((_e, cx) => { cx.stop_propagation(); this.tabs[sid] = id; this.sel = null; this.save(); cx.notify(); });
+        .on_click((_e, cx) => { cx.stop_propagation(); this.openTab(id, sid, cx); });
     };
     const v = this.view(this.cur);
     const sw = (key) => { const sty = switchStyle(v[key]); return div().id(`pt-sw-${key}`).h(24).px(8).flex().items_center().rounded(6).text_size(11.5).cursor_pointer()
       .bg(t[sty.bg]).text_color(t[sty.fg]).hover((s) => s.bg(t[sty.hoverBg]))
       .on_click((_e, cx) => this.setView(key, cx)).child(viewLabel(key, v[key])); };
     return h_flex().h(40).flex_none().px(8).gap(4).items_center()
-      .child(pill("work", W.tabs.work, count("work"))).child(pill("personal", W.tabs.personal, count("personal")))
+      .children(["work", "personal"].map((id) => pill(id, this.panel.tabNames[id] ?? W.tabs[id], count(id))))
       .child(div().flex_1())
       .when(hasDoc, (el) => el.child(sw("tickets")).child(sw("far")).child(sw("empty")));
   }
@@ -459,11 +507,14 @@ export default class PurposeTree extends View {
 
   // 一個專案的整塊（收著一列、展開整棵樹）＝拖曳的目標。手感照 herdr 的 Spaces 側欄：
   // 按住專案列開始、移到別的專案上換目標、放開才換位；被拖的半透明，目標畫 2px 線（往下拖在底、往上拖在頂）
+  // 回傳 1–3 塊：有選到票就在那列切開（前、那列、後），捲動才找得到它
   projectBlock(p, t, openP, shown) {
     const line = dropLine(shown, this.drag, p);
-    return v_flex().id(`pt-blk-${p}`).relative().flex_none()
+    const rows = this.projectRows(p, t, openP), at = p === openP ? this.selRow : 0;
+    const parts = (at > 0 ? [rows.slice(0, at), [rows[at]], rows.slice(at + 1)] : [rows]).filter((r) => r.length);
+    return parts.map((part, i) => v_flex().id(`pt-blk-${p}-${i}`).relative().flex_none()
       .when(Boolean(this.drag?.active) && this.drag.from === p && this.drag.over !== p, (el) => el.opacity(0.5))
-      .when(Boolean(line), (el) => el.child(div().absolute().left(0).right(0).h(2).bg(t.accent)
+      .when((line === "top" && i === 0) || (line === "bottom" && i === parts.length - 1), (el) => el.child(div().absolute().left(0).right(0).h(2).bg(t.accent)
         .when(line === "bottom", (l) => l.bottom(0)).when(line === "top", (l) => l.top(0))))
       .on_mouse_move((e, cx) => {
         const prev = this.drag, next = dragNext(prev, { type: "move", p, y: e.position.y });
@@ -480,13 +531,14 @@ export default class PurposeTree extends View {
         }
         cx.notify();
       })
-      .children(this.projectRows(p, t, openP));
+      .children(part));
   }
 
   projectRows(p, t, openP = this.cur) {
     const raw = this.docs[p] ?? {};
     const vd = this.viewDoc(p);
     const d = vd ? { ...raw, doc: vd } : raw;
+    if (p === openP) this.selRow = 0; // 被選的票排在這些列的第幾個（0＝沒選到票：第一列一定是專案列）
     if (p !== openP || !d.doc) {
       const n = d.doc?.nodes.get(d.doc.root);
       const head = this.rootRow(p, n, false, t, null, p === openP);
@@ -499,27 +551,35 @@ export default class PurposeTree extends View {
     const plain = (({ collapsed, hideEmpty }) => visibleRows(d.doc, collapsed, hideEmpty, this.sel?.node ?? null, { tkOpen: new Set(this.tkOpen[p] ?? []), order }))(this.stateOf(p));
     const marks = pathMarks(plain, this.sel);
     const rows = plain.map((r, i) => ({ ...r, mark: marks[i] }));
+    const at = this.sel?.ticket ? plain.findIndex((r) => r.kind === "ticket" && r.node.id === this.sel.node && r.ticket.id === this.sel.ticket) : -1;
+    if (at > 0) this.selRow = at + (d.stale ? 1 : 0);
     return [
       ...(d.stale ? [div().px(14).pb(4).text_size(11).text_color(t.muted).child(d.stale)] : []),
       ...rows.flatMap((r) => (r.depth === 0
-        ? [this.rootRow(p, r.node, true, t, r), ...this.orphanRows(p, t)]
+        ? [this.rootRow(p, r.node, true, t, r)]
         : [r.kind === "ticket" ? this.ticketNode(r, t) : this.row(r, t)])),
     ];
   }
 
-  // 對不到樹上票的待決卡（票沒標目的、節點不存在，或卡只寫了專案）放在專案最上方，紅色數字；點標題收合
-  orphanRows(p, t) {
-    const cs = this.group?.orphans?.get(p) ?? [];
-    if (!cs.length) return [];
-    this.orphanShut ??= new Set();
-    const open = !this.orphanShut.has(p);
-    const head = h_flex().id(`pt-orphan-${p}`).h(24).px(14).gap(8).items_center().text_size(12).text_color(t.foreground).cursor_pointer()
+  // 面板最下面的一區：標題列＋紅色數字，點標題收合；沒東西就不畫
+  footer(id, label, n, open, toggle, rows, t, scroll = null) {
+    if (!n) return [];
+    const head = h_flex().id(`pt-ft-${id}`).h(28).flex_none().px(14).gap(8).items_center().text_size(12).text_color(open ? t.foreground : t.muted).cursor_pointer()
       .hover((s) => s.bg(t.hover))
-      .on_click((_e, cx) => { cx.stop_propagation(); if (open) this.orphanShut.add(p); else this.orphanShut.delete(p); cx.notify(); })
+      .on_click((_e, cx) => { toggle(); cx.notify(); })
       .child(div().w(10).flex_none().text_size(11).child(open ? "▾" : "▸"))
-      .child(div().flex_1().child(W.orphans))
-      .child(div().text_size(11).font_semibold().text_color(statusColors(t).decide).child(String(cs.length)));
-    return open ? [head, v_flex().id(`pt-orphan-list-${p}`).gap(4).px(14).pb(6).children(cs.map((c) => this.card(c, t)))] : [head];
+      .child(div().flex_1().child(label))
+      .child(div().text_size(11).font_semibold().text_color(statusColors(t).decide).child(String(n)));
+    return [v_flex().flex_none().border_t(1).border_color(t.border).child(head)
+      .when(open, (el) => el.child(v_flex().id(`pt-ft-list-${id}`).max_h(320).overflow_y_scroll().when(Boolean(scroll), (l) => l.track_scroll(scroll)).px(14).pb(6).children(rows())))];
+  }
+
+  // 對不到樹上票的待決卡（票沒標目的、節點不存在，卡只寫了專案，或哪裡都對不到）：整個分頁合一區，前面寫是哪個專案
+  looseFooter(shown, t) {
+    const gs = looseCards(this.group, shown);
+    this.looseRow = gs.flatMap((g) => [null, ...g.cards]).findIndex((c) => c && c.key === this.looseSel); // 同下面那串的順序：專案名、它的卡
+    return this.footer("cards", W.orphans, gs.reduce((n, g) => n + g.cards.length, 0), !this.looseShut, () => { this.looseShut = !this.looseShut; },
+      () => gs.flatMap((g) => [div().flex_none().pt(2).text_size(11).text_color(t.muted).child(g.label), ...g.cards.map((c) => this.card(c, t))]), t, this.looseScroll);
   }
 
   // 專案列上所有點擊都走這裡：stop_propagation 會讓放開事件到不了區塊與清單的 on_mouse_up，
@@ -643,21 +703,9 @@ export default class PurposeTree extends View {
   }
 
   reviewFooter(doc, t) {
-    // 每種一列；點開的那種，票清單接在它自己下面
-    return v_flex().flex_none().border_t(1).border_color(t.border).py(4)
-      .children(REVIEW_KINDS.flatMap(({ key }) => {
-        const label = W.review[key];
-        const list = doc.review[key], n = list.length, on = this.review === key && n > 0;
-        const head = h_flex().id(`pt-rv-${key}`).h(24).px(14).gap(8).items_center().text_size(12)
-          .text_color(n ? (on ? t.foreground : t.muted) : t.dim)
-          .when(n > 0, (el) => el.cursor_pointer().hover((s) => s.bg(t.hover)).on_click((_e, cx) => { this.review = on ? null : key; cx.notify(); }))
-          .child(div().w(10).flex_none().text_size(11).child(n ? (on ? "▾" : "▸") : ""))
-          .child(div().flex_1().child(label))
-          .child(div().text_size(11).font_semibold().text_color(n ? t.blocked : t.dim).child(String(n)));
-        return on
-          ? [head, v_flex().id(`pt-rv-list-${key}`).max_h(360).overflow_y_scroll().px(14).pb(4).children(list.map((tk) => ticketRow(tk, suggestion(key, tk), t, false, null, this.short)))]
-          : [head];
-      }));
+    const list = reviewList(doc);
+    return this.footer("review", W.toSort, list.length, this.reviewOpen, () => { this.reviewOpen = !this.reviewOpen; },
+      () => list.map(({ ticket, hint }) => ticketRow(ticket, hint, t, false, null, this.short)), t);
   }
 }
 

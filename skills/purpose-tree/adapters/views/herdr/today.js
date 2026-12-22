@@ -32,9 +32,20 @@ export function sortGroup(rows, today) {
   return rows.map((r, k) => [r, k]).sort((a, b) => rank(a[0]) - rank(b[0]) || a[1] - b[1]).map(([r]) => r);
 }
 
-// 分頁記憶（每個 space 各自記）。沒記過的 space 預設工作分頁。
-export const defaultTab = (_spaceId) => "work";
-export const tabFor = (map, spaceId) => (map?.[spaceId] === "personal" || map?.[spaceId] === "work" ? map[spaceId] : defaultTab(spaceId));
+// 分頁記憶（每個 space 各自記）。沒記過的 space 預設工作分頁；space id 開頭在 personal 裡（parsePanel 的 personalSpaces）就預設個人分頁。
+export const defaultTab = (spaceId, personal = []) => (personal.some((x) => String(spaceId ?? "").startsWith(x)) ? "personal" : "work");
+export const tabFor = (map, spaceId, personal) => (map?.[spaceId] === "personal" || map?.[spaceId] === "work" ? map[spaceId] : defaultTab(spaceId, personal));
+// projects config, panel-wide: `tab_names` { work, personal } renames the tabs; `personal_spaces` lists space id prefixes
+// (a remote machine's spaces are "<machine>/…") that open on Personal until a tab is picked there.
+export function parsePanel(text) {
+  let j;
+  try { j = JSON.parse(text ?? ""); } catch { j = null; }
+  const text1 = (v) => typeof v === "string" && v !== "";
+  return {
+    tabNames: Object.fromEntries(["work", "personal"].filter((k) => text1(j?.tab_names?.[k])).map((k) => [k, j.tab_names[k]])),
+    personalSpaces: (Array.isArray(j?.personal_spaces) ? j.personal_spaces : []).filter(text1),
+  };
+}
 // 讀 localStorage "tabs" 的字串；壞掉或不是物件就當空。舊 key "tab"（全域單一值）不遷移，直接忽略
 export function parseTabs(raw) {
   try { const o = JSON.parse(raw ?? "{}"); return o && typeof o === "object" && !Array.isArray(o) ? o : {}; } catch { return {}; }

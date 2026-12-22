@@ -249,6 +249,11 @@ export function suggestion(kind, t) {
   if (kind === "new_purpose") return t.proposal;
   return "";
 }
+// The four kinds as one list: [{ ticket, hint }], the hint saying which kind it is.
+export const reviewList = (doc) => REVIEW_KINDS.flatMap(({ key, label }) => (doc.review[key] ?? []).map((ticket) => {
+  const s = suggestion(key, ticket);
+  return { ticket, hint: key === "new_purpose" && s ? `${label}${W.sep}${s}` : s || label };
+}));
 
 // 專案清單：資料夾裡的 <slug>.json，排序；記住的專案不在清單就用第一個。
 export function projectsFrom(names) {
@@ -368,7 +373,7 @@ const nk = (s) => String(s ?? "").toLowerCase().replace(/[^a-z0-9\u4e00-\u9fff]/
 export const cardText = (c) => [c.title, c.text, c.ticket].filter(Boolean).join(" ");
 export const ticketIds = (doc) => new Set([...doc.nodes.values()].flatMap((n) => n.tickets.map((t) => t.id)));
 
-// docs：{ slug: doc }。回 { byTicket: Map("slug|ABC-1" → cards), orphans }。
+// docs：{ slug: doc }。回 { byTicket: Map("slug|ABC-1" → cards), orphans: Map(slug → cards), stray: cards }。
 // 長數字票號（LONG_ID）：卡片可能只寫那串數字、<任意大寫前綴>-<整串數字>，或顯示號（shortIds）。
 // 都換成樹上的完整 id 再比對；對不到樹上票的數字不掛。
 // 數字前後不能緊貼英數（含全形數字）。short＝面板的 shortIds 對照表（涵蓋所有專案與審查清單）；沒給就用 allIds 算。
@@ -385,17 +390,36 @@ export function cardTicketIds(text, allIds, short = shortIds([...allIds])) {
   return out;
 }
 
-// 對不到樹上票的卡不隱藏——票在該專案的需要確認清單（沒標目的、節點不存在…），或卡寫了專案，
-// 就進 orphans（slug → 卡），面板放在專案最上方「沒掛到目的的卡」。兩者都沒有（不知道屬於哪個專案）才不進目的面板。
+// projects config → Map(normalized name → slug). A project answers to its slug, its space name and its `aliases`;
+// a slug is never taken over by another project's space or alias.
+export function parseNames(text) {
+  let j;
+  try { j = JSON.parse(text ?? ""); } catch { return new Map(); }
+  const ps = (Array.isArray(j?.projects) ? j.projects : []).filter((p) => typeof p?.slug === "string");
+  const out = new Map();
+  for (const namesOf of [(p) => [p.slug], (p) => [p.space], (p) => (Array.isArray(p.aliases) ? p.aliases : [])]) {
+    for (const p of ps) for (const v of namesOf(p)) {
+      const k = typeof v === "string" ? nk(v) : "";
+      if (k && !out.has(k)) out.set(k, p.slug);
+    }
+  }
+  return out;
+}
+
+// No open card is dropped. One with no task in a tree goes to orphans (slug → cards) when its project is known:
+// its task is in that project's review lists, it names the project, or a `fallback` name does (tried in order).
+// The rest are stray, except a card that asks not to be shown then (unplaced: "hide").
+// names＝parseNames(config).
 const reviewIds = (doc) => new Set(Object.values(doc.review ?? {}).flat().map((t) => t.id));
-export function groupCards(cards, docs, short) {
+export function groupCards(cards, docs, short, names = new Map()) {
   const slugs = Object.keys(docs), ids = Object.fromEntries(slugs.map((s) => [s, ticketIds(docs[s])]));
   const rids = Object.fromEntries(slugs.map((s) => [s, reviewIds(docs[s])]));
   const allIds = new Set(slugs.flatMap((s) => [...ids[s], ...rids[s]]));
-  const byTicket = new Map(), orphans = new Map();
+  const byTicket = new Map(), orphans = new Map(), stray = [];
   const push = (m, k, c) => m.set(k, [...(m.get(k) ?? []), c]);
+  const slugOf = (v) => { const k = nk(v); return k ? slugs.find((s) => nk(s) === k) ?? slugs.find((s) => s === names.get(k)) : undefined; };
   for (const c of cards) {
-    const slug = c.project ? slugs.find((s) => nk(s) === nk(c.project)) : undefined;
+    const slug = slugOf(c.project);
     const pool = slug ? [slug] : slugs;
     // 卡片自己的票號欄位先比：問題裡順口提到的別張票不該搶走這張卡
     const found = [...(c.ticket ? cardTicketIds(String(c.ticket), allIds, short) : []), ...cardTicketIds(cardText(c), allIds, short)];
@@ -405,10 +429,23 @@ export function groupCards(cards, docs, short) {
       if (s) { hit = [s, id]; break; }
     }
     if (hit) { push(byTicket, `${hit[0]}|${hit[1]}`, c); continue; }
-    const orphanOf = found.map((id) => pool.find((p) => rids[p].has(id))).find(Boolean) ?? slug;
+    const orphanOf = found.map((id) => pool.find((p) => rids[p].has(id))).find(Boolean)
+      ?? slug ?? (c.fallback ?? []).map(slugOf).find(Boolean);
     if (orphanOf) push(orphans, orphanOf, c);
+    else if (c.unplaced !== "hide") stray.push(c);
   }
-  return { byTicket, orphans };
+  return { byTicket, orphans, stray };
+}
+
+// The cards with no task in a tree, as one list for a tab: [{ label, cards }], its projects in the order shown,
+// then the stray ones under the name they gave. Stray cards belong to no tab, so every tab lists them.
+export function looseCards(group, projects) {
+  const out = projects.filter((p) => group.orphans.has(p)).map((p) => ({ label: projectLabel(p), cards: group.orphans.get(p) }));
+  for (const c of group.stray) {
+    const label = c.project || W.noProject, hit = out.find((x) => x.label === label);
+    if (hit) hit.cards = [...hit.cards, c]; else out.push({ label, cards: [c] });
+  }
+  return out;
 }
 
 // 有待決策的節點＋它所有祖先（收起時也看得到）：ticketKeys＝這個專案有卡片的票號集合
@@ -636,8 +673,21 @@ export function dropLine(list, drag, p) {
   return i < 0 || j < 0 ? null : i < j ? "bottom" : "top";
 }
 
-// 分頁標籤變紅：分頁裡任一專案有掛到票的決策卡。跟專案名變紅（projFlag → projectNameTone）同一個判斷：groupCards 對得到票才算
-export const tabFlagged = (cards, docs) => { const g = groupCards(cards ?? [], docs); return g.byTicket.size > 0 || g.orphans.size > 0; };
+// Red always leads to a card: a project is red when it has one (in its tree or in the loose list),
+// a tab when one of its projects is, or when a stray card is listed under it.
+export const projectFlagged = (group, p) => group.orphans.has(p) || [...group.byTicket.keys()].some((k) => k.startsWith(`${p}|`));
+export const tabFlagged = (group, projects) => group.stray.length > 0 || projects.some((p) => projectFlagged(group, p));
+// The first card of a tab from the top, as drawn: { project, node, ticket } in a tree, else { card: key } in the loose
+// list, else null. projects＝the tab's, in the order shown; docOf(p)＝the doc drawn; order＝the panel's task order.
+export function firstTabCard(group, projects, docOf, order = (l) => l) {
+  for (const p of projects) {
+    const doc = docOf(p);
+    const hit = doc && firstDecideTicket(doc, (tk) => group.byTicket.has(`${p}|${tk.id}`), order);
+    if (hit) return { project: p, ...hit };
+  }
+  const loose = looseCards(group, projects)[0]?.cards[0];
+  return loose ? { card: loose.key } : null;
+}
 
 // ───── 點紅字專案自動選第一張紅字票 ─────
 // 紅字票：未完成（樹或 today.json 任一標完成就算）且（needs_decision 或有決策卡）。main.js ticketTone 也用它

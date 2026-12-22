@@ -26,9 +26,11 @@ function ticket(t, node) {
     node, proposal: "", line: "",
     due: str(t.due).slice(0, 10),
     needsDecision: state === "waiting",
-    done: false, // view json 只列沒完成的 task
+    done: state === "done", // finished today: drawn struck through, not counted
   };
 }
+// Someone is on it now: the task says so, else its state does
+const isWorking = (t) => str(t.state) !== "done" && (typeof t.working === "boolean" ? t.working : str(t.state) === "active");
 
 // view json → { doc } | { err }（doc 的形狀同 logic.js parseDoc；own／subtree 由 scopeDoc 重算）
 export function docFromView(text, slug = "") {
@@ -54,10 +56,11 @@ export function docFromView(text, slug = "") {
   const ub = (hasNode) => unbound.filter((t) => Boolean(str(t.node)) === hasNode).map((t) => ticket(t, str(t.node)));
   // 綁在草稿目的（draft:<slug>，等 review 轉正）的票：放「需要新目的」，不跟沒標目的的混在一起
   const drafts = list(r.j.draft_bound).map((t) => ({ ...ticket(t, str(t.node)), proposal: str(t.node) })); // 建議欄＝等轉正的那個草稿
+  const mismatch = list(r.j.mismatch).map((t) => ({ ...ticket(t, str(t.node)), line: str(t.line) }));
   return {
     doc: {
       project: slug, source: VIEW_SRC, updated: str(r.j.generated_at), nodes, root: roots[0].id,
-      review: { unlabeled: ub(false), unknown_node: ub(true), new_purpose: drafts, mismatch: [] },
+      review: { unlabeled: ub(false), unknown_node: ub(true), new_purpose: drafts, mismatch },
     },
   };
 }
@@ -70,8 +73,8 @@ export function todayFromViews(texts) {
     if (r.err) continue;
     const tasks = [...r.j.nodes.flatMap((n) => (Array.isArray(n?.tasks) ? n.tasks : [])), ...list(r.j.unbound), ...list(r.j.draft_bound)];
     for (const t of tasks.filter((x) => x && x.id != null)) {
-      items.push({ id: String(t.id), title: str(t.title), source: "", project: slug, due: str(t.due).slice(0, 10), done: false,
-        flags: [], working: str(t.state) === "active" }); // 等人處理的紅字由 ticket().needsDecision 決定；flags 會原樣畫在票名前，不放
+      items.push({ id: String(t.id), title: str(t.title), source: "", project: slug, due: str(t.due).slice(0, 10), done: str(t.state) === "done",
+        flags: [], working: isWorking(t) }); // 等人處理的紅字由 ticket().needsDecision 決定；flags 會原樣畫在票名前，不放
     }
   }
   return { items, date: "" };

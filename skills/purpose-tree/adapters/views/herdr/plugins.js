@@ -4,7 +4,10 @@
 //     The plugin writes its own entry and refreshes `at` (ms) at least every STALE_MS / 2; a stale entry
 //     (its mod no longer loaded) is ignored. `seen` is the last request seq it has handled.
 //     Card   { uid, id?, rev?, title, ticket?, project?, text?, buttons: [{ label, desc?, star? }], reply?, note?,
-//              details?: string[], links?: [{ label, path, machine? }], state?: "sent" | "waiting", error? }
+//              details?: string[], links?: [{ label, path, machine? }], state?: "sent" | "waiting", error?,
+//              fallback?: string[], unplaced?: "hide" }
+//            `fallback` names projects to try, in order, when neither ticket nor project places the card. A card
+//            that still fits nowhere is listed at the bottom, unless `unplaced` is "hide".
 //            `rev` changes whenever what the card says changes. A link is read as given (readTextFile with
 //            { on: machine }): the plugin decides which files a card may open.
 //     Notice { id, text, action? }   a line above the panel's footer; `action` is a button label
@@ -45,6 +48,7 @@ export function normalizeCard(plugin, c) {
     reply: c.reply === true, note: str(c.note),
     details: list(c.details).filter((d) => str(d)), links: list(c.links).map(link).filter(Boolean),
     state: c.state === "waiting" ? "waiting" : "", error: str(c.error), rev: str(c.rev),
+    fallback: list(c.fallback).filter((f) => str(f)), unplaced: c.unplaced === "hide" ? "hide" : "",
   };
 }
 

@@ -23,8 +23,16 @@ named after the node id.
 3. Set `LINEAR_API_KEY` in the environment (or name another variable in `linear.token_env`). A read-only
    key is enough. The key is read from the environment only and never written to a file or an error.
 
-`project` is required; the others are optional. Add `project_id` when your agents' tool calls name the
-project by id.
+`project` is required; the others are optional. `milestones`, a list of milestone names or ids, limits the
+tree to issues in those milestones: the snapshot leaves the others out and the gate lets them through. List
+the ids too when your agents' calls carry ids; a milestone the list does not name counts as another one.
+
+Three more are for the gate, when your agents' tool calls
+carry ids (the newer Linear servers do):
+
+- `project_id`: the project's id.
+- `aliases`: a list of more ids or names the project goes by.
+- `labels`: `{"<label id>": "<node id>"}`, for purpose labels given by id.
 
 ## What the snapshot shows
 
