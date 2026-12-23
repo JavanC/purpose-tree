@@ -8,8 +8,8 @@
 // Output: JSON on stdout. Exit 0 = ok, 3 = setup problem, 4 = the tree does not parse
 // (stdout then carries `mode: unparseable` with the error and the inventory, for a rebuild by purpose-plant).
 // --record writes the human's answers into the tree as `reviewed` entries (and `confirmed`
-// for nodes they signed off); input {"on"?, "answers": [{node, kind, said, answer, evidence?}],
-// "confirm"?: [{node, by}]}. Exit 1 = bad answers, nothing written.
+// for nodes they signed off), and drops the awaiting_check entries they settled; input {"on"?,
+// "answers": [{node, kind, said, answer, evidence?}], "confirm"?: [{node, by}], "settled"?: [node]}. Exit 1 = bad answers, nothing written.
 
 const fs = require('fs');
 const path = require('path');
@@ -22,6 +22,7 @@ if (!fs.existsSync(path.join(LIB, 'tree.cjs'))) {
 }
 const { findTree, collectNodes, nodeHistory, pathTokens, resolve, featureAreas, mentions } = require(path.join(LIB, 'tree.cjs'));
 const { parseYaml, validate, REVIEWED_KINDS, REVIEWED_ANSWERS } = require(path.join(LIB, 'validate.cjs'));
+const { SCHEMA_VERSION } = require(path.join(LIB, 'contract.cjs'));
 const { setField, confirmNodes } = require(path.join(LIB, 'edit.cjs'));
 const { readPending, PENDING_FILE } = require(path.join(LIB, 'pending.cjs'));
 const { inventory, intentDocs, tracked } = require(path.join(LIB, 'inventory.cjs'));
@@ -184,6 +185,14 @@ function record(answersPath) {
   const answers = (input && input.answers) || [];
   const confirm = (input && input.confirm) || [];
   if (!Array.isArray(answers) || !Array.isArray(confirm)) fail('answers and confirm must be lists');
+  const settled = (input && input.settled) || [];
+  if (!Array.isArray(settled) || !settled.every((id) => typeof id === 'string')) fail('settled must be a list of node ids');
+  if (settled.length) {
+    let waiting;
+    try { waiting = ((readWork(WORK_FILE) || {}).awaiting_check || []).map((w) => String(w.node)); } catch (e) { fail(e.message); }
+    const not = settled.filter((id) => !waiting.includes(id));
+    if (not.length) fail(`settled: ${not.join(', ')} is not in awaiting_check of ${WORK_FILE}`);
+  }
 
   const before = fs.readFileSync(tree, 'utf8');
   let text = before;
@@ -223,8 +232,14 @@ function record(answersPath) {
     const known = new Set(validate(parseYaml(before)).errors);
     const added = validate(parseYaml(text)).errors.filter((e) => !known.has(e));
     if (added.length) fail(`the answers would leave the tree invalid, nothing written:\n${added.join('\n')}`);
-    if (text !== before) fs.writeFileSync(tree, text);
-    process.stdout.write(JSON.stringify({ recorded: answers.length, confirmed, tree }) + '\n');
+    // Before the tree: it throws, with nothing written, on a work file it cannot trim.
+    const work = settled.length ? fs.readFileSync(WORK_FILE, 'utf8') : null;
+    const dropped = settled.length ? dropEntries(WORK_FILE, 'awaiting_check', (w) => settled.includes(String(w.node))) : 0;
+    try { if (text !== before) fs.writeFileSync(tree, text); } catch (e) {
+      if (work !== null) fs.writeFileSync(WORK_FILE, work);
+      throw e;
+    }
+    process.stdout.write(JSON.stringify({ recorded: answers.length, confirmed, ...(settled.length ? { settled: dropped } : {}), tree }) + '\n');
   } catch (e) {
     fail(`${tree}: ${e.message}`);
   }
@@ -343,8 +358,9 @@ function main() {
   }
 
   // What purpose-work left to verify (purpose-tree.work.yaml `awaiting_check`). A node with a health_check
-  // is covered by `health_checks` above; one without is a no_check gap. Both are cleared once the
-  // checks ran (--run-checks); an entry for a node that is not in the tree is reported and kept.
+  // is covered by `health_checks` above and cleared once the check ran (--run-checks). One without is a
+  // no_check gap: nothing was verified, so it stays until the human answered (--record, `settled`) or the
+  // node has a check. An entry for a node that is not in the tree is reported and kept.
   const byId = new Set(nodes.map((n) => n.id));
   const awaitingItem = (w) => {
     const node = w.node === undefined || w.node === null ? null : String(w.node);
@@ -372,7 +388,7 @@ function main() {
           cleared: [],
         };
         if (runChecks && work.awaiting_check.length) {
-          const open = new Set(items.filter((x) => x.uncleared).map((x) => x.node));
+          const open = new Set(items.filter((x) => x.uncleared || x.no_check).map((x) => x.node));
           const clear = (w) => w.node != null && byId.has(String(w.node)) && !open.has(String(w.node));
           awaiting.cleared = [...new Set(work.awaiting_check.filter(clear).map((w) => String(w.node)))];
           dropEntries(WORK_FILE, 'awaiting_check', clear);
@@ -500,6 +516,7 @@ function main() {
     ...(commitsError ? { commits_error: commitsError } : {}),
     reviewed,
     ...(sessions ? { session_signals: sessions } : {}),
+    schema_version: SCHEMA_VERSION, // the output saved to a file is the check results of contract.md
     generated_at: new Date().toISOString(),
   };
   process.stdout.write(JSON.stringify(out, null, 2) + '\n');

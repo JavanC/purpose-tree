@@ -10,7 +10,7 @@
 // The snapshot checks the group; the gate sees only label names. Linear keeps label names unique
 // within a team, so a purpose label's name is not also the name of a label outside the group.
 const path = require('path');
-const { labelNode, token, getJson, MAX_PAGES } = require(path.join(__dirname, '..', 'common.cjs'));
+const { ConfigError, labelNode, token, getJson, MAX_PAGES } = require(path.join(__dirname, '..', 'common.cjs'));
 
 const API = 'https://api.linear.app/graphql';
 const QUERY = `query($project:String!, $after:String){ issues(first:100, after:$after, filter:{
@@ -21,7 +21,7 @@ const BY_TYPE = { started: 'active', unstarted: 'idle', backlog: 'idle', triage:
 
 function settings(config) {
   const c = (config && config.linear) || {};
-  if (!c.project) throw new Error('purpose-tree.tracker.json: linear.project is required');
+  if (!c.project) throw new ConfigError('linear.project is required');
   const keep = (c.milestones || []).map((m) => String(m).toLowerCase());
   const inTree = (...milestone) => !keep.length || milestone.some((m) => m && keep.includes(m.toLowerCase()));
   return { project: c.project, group: c.label_group || 'Purpose', waiting: c.waiting_label || null, inTree, section: c };
@@ -30,8 +30,8 @@ function settings(config) {
 function toTask(n, s) {
   const labels = ((n.labels && n.labels.nodes) || []).filter(Boolean);
   const purpose = labels.find((l) => l.parent && l.parent.name === s.group);
-  const state = BY_TYPE[n.state && n.state.type];
-  if (!state) throw new Error(`issue ${n.identifier}: unknown state type ${JSON.stringify(n.state && n.state.type)}`);
+  const type = n.state && n.state.type;
+  const state = BY_TYPE[type] || type; // a type Linear adds later goes on as it is: readers show it as idle, with a warning
   const waiting = s.waiting && labels.some((l) => !l.parent && l.name === s.waiting);
   return { id: n.identifier, title: n.title || '', node: purpose ? labelNode(purpose.name) : null,
     state: state !== 'done' && waiting ? 'waiting' : state, due: n.dueDate || null, url: n.url || null };
@@ -63,13 +63,17 @@ const ref = (v) => {
 };
 const slug = (name) => name.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '');
 
-// For the gate: a tool call that creates an issue in the configured project → the labels it
-// carries; anything else → null. Linear MCP servers name the tool save_issue, create_issue or CreateIssue.
+const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
+
+const createTools = ['save_issue', 'create_issue', 'CreateIssue']; // by Linear MCP server version
+
+// For the gate: a call of one of createTools that creates an issue in the configured project → the labels it
+// carries; anything else → null. Throws when the config is too thin to tell which project it is.
 function createCall(toolName, input, config) {
-  const s = settings(config); // first: an incomplete config is reported, whatever the tool
-  if (!/^mcp__.+__(save_issue|create_issue|CreateIssue)$/.test(toolName || '')) return null;
+  const s = settings(config);
   if (!input || input.id) return null; // an update
-  const project = ref(input.project).replace(/\/+$/, '').toLowerCase();
+  const given = input.project || (input.projectId && { id: input.projectId });
+  const project = ref(given).replace(/\/+$/, '').toLowerCase();
   // By name, URL or id; an id is matched when it is in linear.project_id or linear.aliases.
   const want = [s.project, s.section.project_id, ...(s.section.aliases || [])].filter(Boolean).map((p) => String(p).toLowerCase());
   // A URL counts by the segment after /project/ only: the workspace segment may share the name.
@@ -78,14 +82,24 @@ function createCall(toolName, input, config) {
   const name = at >= 0 && at < parts.length - 1 ? parts[at + 1] : project;
   // Linear's own URL ends in the project's 12-digit short id: "<slug of the name>-0a1b2c3d4e5f".
   const [, named] = /^(.+)-[0-9a-f]{12}$/.exec(name) || [];
-  if (!name || !(want.includes(name) || (named && want.map(slug).includes(named)))) return null;
+  // Linear puts a sub-issue in its parent's project, and the call does not say which project that is.
+  const unsure = !name && Boolean(input.parent || input.parentId);
+  if (!name && !unsure) return null;
+  if (name && !want.includes(name) && !(named && want.map(slug).includes(named))) {
+    // An id says nothing about which project it is, until the config has our own id to hold against it.
+    const byId = UUID.test(name) || Boolean(given && typeof given === 'object' && given.id);
+    if (!byId || s.section.project_id || want.some((w) => UUID.test(w))) return null;
+    throw new ConfigError(`the call names its project by an id (${name}), and linear.project_id is not set, so the gate cannot tell whether that is ${s.project}. Set linear.project_id to the id of ${s.project} (/pt-plant does it)`);
+  }
   if (!s.inTree(ref(input.milestone))) return null;
   const nodeOf = s.section.labels || {}; // label id → node id
-  const given = [...(input.labels || []), ...(input.addLabels || [])].map(ref).filter(Boolean);
+  const carried = [...(input.labels || []), ...(input.addLabels || []), ...(input.labelIds || [])].map(ref).filter(Boolean);
   // A name may come with its group in front: "Purpose › search_works".
-  const labels = given.map((l) => nodeOf[l] || l.split('› ').pop());
-  return [{ task: 0, labels, where: `Linear project ${s.project}`,
-    how: `add a label from the ${s.group} group (by name; by id only when linear.labels in the config maps it)` }];
+  const labels = carried.map((l) => nodeOf[l] || l.split('› ').pop());
+  const how = `add a label from the ${s.group} group (by name; by id only when linear.labels in the config maps it)`;
+  if (!unsure) return [{ task: 0, name: input.title || '', labels, where: `Linear project ${s.project}`, how }];
+  return [{ task: 0, name: input.title || '', labels, unsure, where: `Linear project ${s.project} (a sub-issue takes its parent's project, and this call names none)`,
+    how: `if the parent is in another project, name that project in the call; otherwise ${how}` }];
 }
 
-module.exports = { snapshot, createCall };
+module.exports = { snapshot, createTools, createCall };

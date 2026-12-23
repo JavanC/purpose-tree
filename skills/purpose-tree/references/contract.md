@@ -4,10 +4,12 @@ Purpose Tree keeps its core small and lets the parts around it be swapped. Three
 meet at one JSON file, the **task snapshot**:
 
 ```
-trackers (local, linear, asana)  ──write──▶  tasks.json  ──read──▶  views (cli, herdr)
-                                                 ▲
-gates (claude-code) ──ask the tracker which label a new task carries──┘ (no file: same rule)
+trackers  ──write──▶  tasks.json  ──read──▶  views
+   ▲
+gates ──ask the tracker which label a new task carries (no file: same rule)
 ```
+
+Each folder in the places below is one adapter; the folders are the list.
 
 | Kind | Where | What it does |
 |---|---|---|
@@ -22,6 +24,7 @@ writes the file; `view.cjs --tasks tasks.json` reads it.
 
 ```json
 {
+  "schema_version": 1,
   "updated": "2026-12-01T10:00:00Z",
   "source": "linear",
   "tasks": [
@@ -33,12 +36,27 @@ writes the file; `view.cjs --tasks tasks.json` reads it.
 
 | Field | Required | Meaning |
 |---|---|---|
+| `schema_version` | no | See "The version of a file". `snapshot.cjs` adds it when the tracker leaves it out. |
 | `updated` | yes | ISO time the snapshot was taken. A view marks the snapshot stale when it is old (60 minutes by default). |
 | `source` | no | The tracker's name. |
 | `tasks[].id` | yes | Unique within the snapshot. |
 | `tasks[].node` | no | The node id the task serves. Missing or `null`: the task serves no purpose, and a view lists it apart. |
-| `tasks[].state` | yes | `active`, `waiting` (on a decision or someone else), `idle` or `done`. |
-| `tasks[].title`, `due` (`YYYY-MM-DD`), `url` (http or https) | no | Shown as given. |
+| `tasks[].state` | yes | `active`, `waiting` (on a decision or someone else), `idle` or `done`. Any other word is read as `idle`, with a warning that names the task (the text view leaves out idle tasks with no due date, but not the warning). |
+| `tasks[].title`, `due` (`YYYY-MM-DD`), `url` (http or https) | no | Shown as given. The herdr panel opens `https` links only. |
+
+### Which state a task is in
+
+A tool has its own words; the tracker turns them into the four. The first line that fits wins:
+
+| State | Means | linear | asana | local |
+|---|---|---|---|---|
+| `done` | Finished, or dropped | type `completed`, `canceled`, `duplicate` | completed | recorded with `tasks.cjs done` |
+| `waiting` | Stopped until a person answers | has the `waiting_label` | has the `waiting_tag` | never: an open decision card makes it `waiting` in the view |
+| `active` | Someone has started it | type `started` | in one of the `started_sections` | never: the work file does not record progress |
+| `idle` | Everything else | type `unstarted`, `backlog`, `triage` | every other section | not done |
+
+When your tool has a word that fits none of them, pass it on as it is: it shows as `idle` with a warning, and nobody
+takes it for work that is moving.
 
 `purpose-tree/scripts/contract.cjs` holds the one check (`validateSnapshot`) that every tracker's
 output must pass and every view reads through. Each tracker's test runs its snapshot through it
@@ -51,7 +69,7 @@ A task names its purpose with the tracker's own field, never with text in its de
 | Tracker | The purpose is | Config |
 |---|---|---|
 | local | the `chose` of the purpose-work intake the task is bound to | `{"tracker": "local"}` |
-| linear | a label in the `label_group` group named `<node id>` or `<node id>·<anything>` (Linear wants label names unique per team; the suffix tells two trees apart) | `{"tracker": "linear", "linear": {"project": "<project name>", "label_group": "Purpose", "waiting_label": "needs-decision"}}` |
+| linear | a label in the `label_group` group named `<node id>` or `<node id>·<anything>` (Linear wants label names unique per team; the suffix tells two trees apart; the setup takes one that is not the project's name, or in `aliases`, for another project's) | `{"tracker": "linear", "linear": {"project": "<project name>", "label_group": "Purpose", "waiting_label": "needs-decision"}}` |
 | asana | a single-select custom field whose option names are node ids | `{"tracker": "asana", "asana": {"project": "<project gid>", "field": "Purpose", "field_gid": "<field gid>", "options": {"<option gid>": "<node id>"}, "started_sections": ["Doing"], "waiting_tag": "needs-decision"}}` |
 
 Linear and Asana snapshots hold open tasks only; done work is recorded by purpose-work (`tasks.cjs done`).
@@ -59,10 +77,95 @@ Linear's optional `milestones` (names or ids) limits the tree to issues in those
 For the gate, Linear also takes `project_id`, `aliases` (more ids or names of the project) and `labels`
 (`{"<label id>": "<node id>"}`): calls may name the project and the labels by id.
 
-The config is `purpose-tree.tracker.json` at the repo root. The gate can also read one file for several
+The config is `purpose-tree.tracker.json` at the repo root:
+
+| Field | Required | Meaning |
+|---|---|---|
+| `tracker` | yes | The name of the tracker's folder. |
+| `<tracker>` | when the tracker has settings | An object with that tracker's own settings, under its own name. |
+| `<tracker>.project` | by habit, for a tool with projects | The one project whose tasks belong to this tree. |
+| `<tracker>.token_env` | no | The name of the environment variable that holds the key, when it is not the tracker's usual one. Never the key itself. |
+
+The other settings are the tracker's own; its README lists them. A tracker leaves the settings it does not know alone.
+
+The gate can also read one file for several
 projects, `{"projects": [{"tree": "<folder or file>", "tracker": …}]}`: see the gate's README. Tokens come only from environment
 variables (`LINEAR_API_KEY`, `ASANA_TOKEN`, or the name in `token_env`); a read-only token is
 enough, and no error message carries it.
+
+## The check results
+
+`view.cjs --checks checks.json` shows whether each purpose is met. The file is what
+`purpose-review/scripts/review.cjs --run-checks` prints. Your CI or monitoring may write it instead:
+
+```json
+{
+  "schema_version": 1,
+  "generated_at": "2026-12-01T10:00:00Z",
+  "health_checks": [
+    { "id": "search_works", "status": "ok" },
+    { "id": "prices_right", "status": "failing" },
+    { "id": "login_works", "status": "no_check" }
+  ]
+}
+```
+
+| Field | Required | Meaning |
+|---|---|---|
+| `schema_version` | no | See "The version of a file". |
+| `generated_at` | yes | ISO time the checks ran, not the time the file was copied. Older than 7 days, or missing: every result is marked stale. |
+| `health_checks` | yes | A list, one entry for each node you have a result for. Not a list: the file is `broken` and those nodes show `unknown`. |
+| `health_checks[].id` | yes | The node id. An id that is not in the tree is ignored. |
+| `health_checks[].status` | yes | One of the words below. Any other word shows as `not_run`. |
+
+| `status` | Meaning |
+|---|---|
+| `ok` | The purpose is met on real data, and the check has been seen to fail when the data is missing. |
+| `failing` | The purpose is not met. |
+| `false_green` | The check passes even when the data is missing, so its pass says nothing. |
+| `no_check` | Nobody has shown that the check can fail. Use this, not `ok`, for a check you have only seen pass. |
+| `negative_error` | The try with missing data could not be run. |
+
+Other fields are allowed, and a view does not show them.
+
+- A node shows a result only when it has a `health_check` with a `command` in the tree ([schema.md](schema.md)). With no
+  `health_check` the entry is ignored; with `kind: manual` the tree's own `last_run` decides.
+- Such a node that the file leaves out shows `not_run`, never `ok`.
+- Only views read this file. `purpose-review` runs each node's `command` itself.
+
+## The decision cards
+
+`purpose-tree.decisions.yaml` at the repo root holds what a person has to decide. purpose-decide writes it
+(`decide.cjs card`, `decide.cjs answer`); a view reads the cards with no `answer`.
+
+```yaml
+decisions:
+  - id: "D-1"
+    node: "prices_right"
+    task: "HB-14"
+    asked: "2026-12-18"
+    question: "Show the cleaning fee inside the nightly price?"
+    options:
+      - label: "Inside the nightly price"
+        cost: "Search prices look higher than other sites"
+      - label: "A separate line at checkout"
+        cost: "Guests see a bigger total at the last step"
+    answer: "A separate line at checkout"
+    choice: "B"
+    answered: "2026-12-19"
+```
+
+| Field | Required | Meaning |
+|---|---|---|
+| `id` | yes | `D-<n>`, unique in the file. A card with none still holds up its task, but no view draws it. |
+| `node` | yes | The purpose the question is about: a node id, or `draft:<slug>`. |
+| `task` | no | The id of the task it holds up. While the card is open, that task shows as `waiting`. |
+| `asked` | yes | `YYYY-MM-DD`. |
+| `question` | yes | One line. |
+| `options` | yes | 2 to 4, each with `label` and `cost` (one line: what choosing it costs). The first is A. |
+| `answer` | no | Left out while the card is open. The label of the chosen option, or the person's own words. |
+| `choice` | no | The letter of the option; left out when the answer is in own words. |
+| `answered` | with `answer` | `YYYY-MM-DD`. |
 
 ## The view json
 
@@ -71,6 +174,7 @@ that draws more than text (herdr) reads this, one file per project, and nothing 
 
 ```json
 {
+  "schema_version": 1,
   "sources": { "tasks": { "state": "ok", "updated": "…", "age_minutes": 15 }, "checks": { "state": "none" } },
   "nodes": [
     { "id": "prices_right", "parent": "find_stay", "depth": 2, "purpose": "…", "status": "active",
@@ -90,6 +194,10 @@ that draws more than text (herdr) reads this, one file per project, and nothing 
 | Field | Meaning |
 |---|---|
 | `sources.tasks.state`, `sources.checks.state` | `ok`, `stale`, `broken` or `none`. |
+| `schema_version` | See "The version of a file". |
+| `sources.tasks.warnings`, `sources.checks.warnings` | Only when there are any: one line per task whose state is not known here, and one for a file of a later version. |
+| `sources.tasks.unknown_states` | Only when there are any: `[{id, state}]`, the tasks whose state is not known here, with the word their tracker used. |
+| `sources.tasks.schema_version`, `sources.checks.schema_version` | Only when that file is of a later version than `view.cjs` reads. |
 | `nodes` | Pre-order (a parent before its children). `health` is a check result (`ok`, `failing`, `false_green`, `no_check`, `negative_error`, `not_run`, `unknown`, `manual_ok`, `manual_overdue`), `paused` or `planned`, or `null` when the node has no check. `own` counts the node's open tasks, `total` its subtree's. |
 | `nodes[].tasks` | Open tasks, as in the snapshot, without `node`. Idle tasks with no due date are left out unless `--all`. |
 | `unbound` | Open tasks whose node is missing or not in the tree. |
@@ -107,13 +215,89 @@ view reads these; `view.cjs` does not write them:
 
 ## Adding an adapter
 
-- **Tracker**: a folder under `trackers/` with `tracker.cjs` exporting
-  `snapshot({root, config, fetch, env, now})` → snapshot. Export `createCall(toolName, input, config)`
-  too if a gate should guard it: it returns, for a tool call that creates tasks in the configured
-  project, `[{task, labels, where, how}]` (`task`: which of the call's tasks, from 0; `labels`: the purpose
-  values it carries), else `null`.
-  Add its case to `adapters.test.cjs`.
+### A tracker
+
+A folder under `trackers/`, and no change to any script: the config, `snapshot.cjs`, the gate, its hook and
+`/pt-plant` find it by its name. The name is a-z, 0-9 and `-`; it is the `"tracker"` value in the config, and
+by habit the key of the tracker's own settings there. In it:
+
+**`tracker.cjs`** exports:
+
+| Export | Needed | What it is |
+|---|---|---|
+| `snapshot({root, config, nodes, env, fetch, now})` | yes | async → a task snapshot of the open tasks. `root` is the repo, `config` the whole config file, `nodes` an array of the ids in the tree: where labels are one flat list, they say which label is the purpose. `snapshot.cjs` always gives all six; a test gives its own `fetch` and `now`, so use those and not the global ones. |
+| `createTools` | to be guarded by a gate | The names of the MCP tools that create a task, without `mcp__<server>__`: `['create_issue']`. |
+| `createCall(toolName, input, config)` | with `createTools` | Called only for those tools, with the full name (`mcp__<server>__create_issue`). The tasks the call creates in the configured project, or `null` when it creates none there (an update, another project). |
+
+`createCall` returns one entry per task:
+
+| Field | Meaning |
+|---|---|
+| `task` | Which of the call's tasks this is, from 0. |
+| `name` | Its title, for the message. |
+| `labels` | The labels it carries. One that is a node id, or `<node id>·<anything>`, is enough; others do no harm. With none, the gate blocks it. |
+| `where` | The project, as the message names it: `Linear project Shop`. |
+| `how` | What to do, in words that go before "naming one node": `add a label from the Purpose group`. |
+| `unsure` | `true` when the call does not say which project the task goes to, and it may be this one (a Linear sub-issue takes its parent's project). It then needs a purpose of any project the gate knows. Say in `how` that naming the project is the other way out. Leave it out when you know. |
+
+Errors and pages:
+
+- A setting is missing or wrong: `throw new ConfigError(…)`. The message goes after the name of the config file.
+- Anything else (no key, no network, an answer you cannot read): `throw new Error('My tool: …')`. `snapshot.cjs` prints it,
+  exits 1 and leaves the old file as it was, so a view shows that one, and marks it stale once it is old.
+- Never return part of the tasks. When a page fails, or there are more than `MAX_PAGES`, throw: a short list looks like
+  finished work.
+- An error never holds the key, or the body of an answer (it can repeat the request).
+
+`trackers/common.cjs` has what trackers share:
+
+- `labelNode(label)` → the node id in it.
+- `token(env, section, 'MY_TOOL_KEY')` → the key, from the variable named in `section.token_env` or else that one.
+  It throws when the variable is not set. `section` is the tracker's own settings.
+- `await getJson(fetch, url, {headers, …}, 'My tool')` → the parsed answer. Its errors do not hold the key;
+  `error.status` is the HTTP status. A GET that gets no answer is tried three times, a write once.
+- `MAX_PAGES`: where to stop asking for a next page, with an error.
+- `ConfigError('<what is missing>')`: throw it from both functions when the config lacks something. The gate then
+  blocks the call and names the file to fix. Any other error reads as a failure of the program.
+
+**`README.md`** says how to set it up. Link it from the table of task sources in the three top READMEs.
+
+**`setup.cjs`**, only when `/pt-plant` has more to do than name the tracker in the config, exports:
+
+| Export | What it is |
+|---|---|
+| `plan({config, opts, nodes, env, fetch})` | async, reads only → `{config, create, where, yours}`. `opts.project` is what the human gave with `--project`; throw an error that asks for it when it is needed and missing. The `config` it gets is `{}` in a project that has none yet; the one it returns is the whole file as it should become, with `tracker` in it. `create` lists what `apply` will make in the tracker (`[]` = nothing), `where` names the place for the human. `yours`, a string, is what is left for the human to do; leave it out when that is nothing. |
+| `edit` and `leftover`, in what `plan` returns | Only when the tracker can rename and remove labels. `opts.rename` is `[[old id, new id]]` and `opts.remove` `[old id]`, from the human. `edit` lists what `apply` will change: `{op: 'rename'\|'remove', name, to, tasks}`, `tasks` being the names of the tasks that have the label. `leftover` lists the labels whose purpose is not in the tree, for the human to decide: `{name, node, tasks}`, `tasks` being `null` when they could not be read. Rename and remove only labels whose id the config lists; return the names of others with the same purpose in `unlisted`, and leave them alone. Never remove a label that a task has: throw, and name the tasks. `trackers/edits.cjs` does these checks. |
+| `apply({plan, env, fetch})` | async → `{config, created, error, yours}`: does what `plan.create` and `plan.edit` list. `created` names what was done; `config` holds what is true after it, also when it stopped half-way. `error` is a failure. `yours` instead means the tool refused (no rights, not in the plan the human pays for): say why, and what is left to do by hand. `config: null` means that no config may be written. |
+| `describe(item)` | One item of `create`, in words. |
+| `keyEnv(config)` | The name of the variable the key is in. |
+| `sample(config, node)` | `{tool_name, tool_input}`: a create call in this project with the purpose `node`, or with none when `node` is not given. The setup tries the gate with both; leave `sample` out, and it says the gate was not tried. |
+
+Add its case to `purpose-work/tests/adapters.test.cjs`: a snapshot from a faked `fetch` that passes
+`validateSnapshot(doc, warnings)` with no warnings, and a create call with and without a purpose. `FAKE` in that file is a whole tracker in ten lines. The other
+tests read the list of trackers from the folders. After you add one, run `/pt-plant` again in the project: it
+brings the hook's matcher up to date.
+
+### A view or a gate
+
 - **View**: a folder under `views/` that reads the snapshot through `contract.cjs`, or reads
   `view.cjs --json` (above), which already joins tree, tasks, checks and cards.
-- **Gate**: a folder under `gates/` that calls the tracker's `createCall` and checks the labels
-  against the tree's node ids.
+- **Gate**: a folder under `gates/` that calls the tracker's `createCall` for its `createTools` and checks the
+  labels against the tree's node ids.
+
+## The version of a file
+
+The task snapshot, the check results and the view json carry `schema_version`, one number for all three: now `1`. A file
+without it is version 1. The number goes up only when a reader that does not know the change would show something
+wrong; a new optional field does not change it. In a snapshot or a checks file, anything but a whole number from 1
+makes the file `broken`.
+
+## What a reader does with something it does not know
+
+So that a newer file does not break an older skill:
+
+- a file with a later `schema_version`: read as far as it goes, with a warning that says to update the skills;
+- a task `state` it does not know: shown as `idle`, with a warning;
+- a tree with a later `version: "3.x"`: read, and a node field it does not know is a warning. In a tree of its own
+  version such a field is an error, because there it is a typo;
+- a node field that starts with `x-`: the project's own. It is never an error, and no script changes it.

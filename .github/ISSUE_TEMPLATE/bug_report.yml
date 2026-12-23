@@ -9,9 +9,9 @@ body:
   - type: input
     id: version
     attributes:
-      label: Skills release
-      description: "The skills-YYYY-MM-DD tag you installed (see `.skill-lock.json` or the repo's Releases page)"
-      placeholder: "e.g. skills-2026-11-25"
+      label: Version
+      description: "The `version` under `metadata` in the installed `purpose-tree/SKILL.md`"
+      placeholder: "e.g. 1.0.0"
     validations:
       required: true
   - type: input

@@ -7,9 +7,9 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 
-const HERDR = path.join(__dirname, '..', 'adapters', 'views', 'herdr');
-const mod = (f) => import(path.join(HERDR, f));
-const main = () => fs.readFileSync(path.join(HERDR, 'main.js'), 'utf8');
+const PANEL = path.join(__dirname, '..', 'adapters', 'views', 'herdr', 'mods', 'purpose-tree');
+const mod = (f) => import(path.join(PANEL, f));
+const main = () => fs.readFileSync(path.join(PANEL, 'main.js'), 'utf8');
 
 const CONFIG = JSON.stringify({
   projects: [
@@ -158,12 +158,12 @@ test('plugin cards carry fallback names and unplaced; junk in them is dropped', 
 // children (`kids`) and the arguments each builder method got (`args`).
 const ELEMENT = `const element = () => { const kids = [], args = {}; const el = new Proxy({}, { get: (_, k) => k === 'kids' ? kids : k === 'args' ? args : typeof k === 'symbol' ? undefined
   : k === 'when' ? (c, f) => (c && f(el), el) : k === 'child' ? (x) => (kids.push(x), el) : k === 'children' ? (xs) => (kids.push(...xs), el) : (...a) => (args[k] = a, el) }); return el; };\n`;
-const STUB = { View: 'class View {}', theme: 'const theme = () => new Proxy({}, { get: () => "#101010" });', props: 'const props = () => null;', shared: 'const shared = () => undefined;', spaces: 'const spaces = () => [];' };
+const STUB = { View: 'class View {}', theme: 'const theme = () => new Proxy({}, { get: (_, k) => (k === "blocked" ? "#ff0000" : "#101010") });', props: 'const props = () => null;', shared: 'const shared = () => undefined;', spaces: 'const spaces = () => [];' };
 const flat = (el) => [el, ...(el?.kids ?? []).flatMap(flat)];
 const elementIds = (el) => flat(el).map((x) => x?.args?.id?.[0]).filter(Boolean);
 async function panel(docs, cards) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'purpose-panel-'));
-  for (const f of fs.readdirSync(HERDR)) if (/\.js$|^package\.json$/.test(f)) fs.copyFileSync(path.join(HERDR, f), path.join(dir, f));
+  for (const f of fs.readdirSync(PANEL)) if (/\.js$|^package\.json$/.test(f)) fs.copyFileSync(path.join(PANEL, f), path.join(dir, f));
   for (const [, names, from] of main().matchAll(/^import \{([^}]+)\} from "([^."][^"]*)";$/gm)) {
     const at = path.join(dir, 'node_modules', from);
     fs.mkdirSync(at, { recursive: true });
@@ -178,6 +178,37 @@ async function panel(docs, cards) {
     names: new Map(), todayById: new Map(), openCards: () => cards, inTab: () => true, projFlag: () => true, save() {} });
 }
 const cx = { notify() {} };
+
+// Everything on the panel in the red that means "waits on you": its words, or the id of a colored dot.
+const reds = (p) => {
+  const out = [], walk = (el, id) => {
+    const a = el?.args ?? {}, own = a.id?.[0] ?? id;
+    if ([a.text_color, a.bg, a.border_color].some((c) => c?.[0] === '#ff0000')) out.push(el.kids.filter((k) => typeof k === 'string').join('') || own);
+    for (const k of el?.kids ?? []) walk(k, own);
+  };
+  walk(p.render(), '');
+  return out;
+};
+test('panel, red: an overdue task has a red date and nothing else red; its name, the purposes above, the project and the tab are red only when a decision waits', async () => {
+  const now = new Date(), today = [now.getFullYear(), now.getMonth() + 1, now.getDate()].map((n) => String(n).padStart(2, '0')).join('-');
+  const late = { id: 'SH-1', title: 'x', state: 'idle', due: '2020-01-02' }, due = { ...late, due: today };
+  const above = ['D1 SH-1 x', 'a', 'pt-td-SH-1', 'Shop']; // the card's number comes before the task's; the root is the project's row
+  for (const [name, task, cards, want] of [
+    ['neither', due, [], []],
+    ['overdue', late, [], ['1/2']],
+    ['a decision', due, [card('D1', { ticket: 'SH-1' })], above],
+    ['both', late, [card('D1', { ticket: 'SH-1' })], ['1/2', ...above]],
+    ['waits, with no card', { ...due, state: 'waiting' }, [], ['SH-1 x', 'pt-td-SH-1']],
+    ['overdue in the list to sort out', null, [], ['1']], // how many are left to sort: red whatever their dates
+  ]) {
+    const p = await panel({ shop: await doc('shop', task ? { a: [task] } : {}, task ? {} : { unbound: [late] }) }, cards);
+    Object.assign(p, { open: 'shop', cur: 'shop', tkOpen: { shop: new Set(['a']) }, reviewOpen: true });
+    const got = reds(p), tab = got.filter((x) => /^pt-tab|^(Work|Personal)$/.test(x));
+    assert.deepStrictEqual(got.filter((x) => !tab.includes(x)).sort(), [...want].sort(), name);
+    assert.strictEqual(tab.length > 0, cards.length > 0, `${name}: the tab`);
+    assert.ok(flat(p.render()).some((x) => typeof x === 'string' && x.endsWith('SH-1 x')),`${name}: control, the task is drawn`);
+  }
+});
 
 test('panel, clicking a tab: a card on a far-off task is selected though the panel shows near tasks only', async () => {
   const far = { id: 'SH-9', title: 'x', state: 'idle', due: '2099-01-01' };
@@ -242,8 +273,11 @@ test('panel, clicking a red tab: the picked card is scrolled into view, once, wh
   assert.deepStrictEqual(lines(), [0, 0, 0, 1]);
   p.drag = null;
 
-  // A broken file keeps the last good tree under a notice line: the picked task is one row further down.
+  // A broken file keeps the last good tree under a notice line, and so does each note of its data: the picked
+  // task is that many rows further down.
   p.docs.shop.stale = 'old data';
+  p.docs.shop.doc.notes = ['note one', 'note two'];
+  assert.deepStrictEqual(flat(area(p.listScroll)).filter((x) => ['old data', 'note one', 'note two'].includes(x)), ['old data', 'note one', 'note two']);
   p.openTab('work', 's1', cx);
   const again = area(p.listScroll);
   assert.deepStrictEqual(elementIds(again.kids[p.listScroll.asked.pop()]).filter((x) => x.startsWith('pt-tr-')), ['pt-tr-SH-7']);
@@ -253,4 +287,121 @@ test('panel, clicking a red tab: the picked card is scrolled into view, once, wh
   const loose = area(p.looseScroll);
   assert.ok(elementIds(loose.kids[p.looseScroll.asked[0]]).includes('pc-p:D2'));
   assert.deepStrictEqual([p.listScroll.asked.length, p.looseScroll.asked.length], [1, 1]);
+});
+
+// Clicking the name of a red project walks every card that reddens it: its tree from the top, then the loose list.
+const nameClick = (p) => flat(p.render()).find((x) => x?.args?.id?.[0] === 'pt-p-shop').args.on_click[0]({}, { ...cx, stop_propagation() {} });
+const walk = (p, n) => Array.from({ length: n }, () => { nameClick(p); return p.looseSel ?? p.sel?.ticket ?? null; });
+
+test('panel, clicking a red project that is already open: the loose card is selected, its list opens and scrolls to it', async () => {
+  const p = await panel({ shop: await doc('shop', { a: ['SH-1'] }) }, [card('D1', { project: 'shop' })]);
+  p.open = 'shop'; p.looseShut = true;
+  nameClick(p);
+  assert.deepStrictEqual([p.sel, p.looseSel, p.looseShut], [null, 'p:D1', false]);
+  const loose = flat(p.render()).find((x) => x?.args?.track_scroll?.[0] === p.looseScroll);
+  assert.ok(elementIds(loose.kids[p.looseScroll.asked[0]]).includes('pc-p:D1'), 'scrolled to');
+});
+
+test('panel, clicking a red project again and again: tree cards, then loose cards, then nothing, then round again — folded or open', async () => {
+  const cards = [card('D1', { project: 'shop' }), card('D2', { ticket: 'SH-2' }), card('D3', { ticket: 'SH-3' }), card('D4', { project: 'shop' }), card('D5')];
+  const seen = ['SH-2', 'SH-3', 'p:D1', 'p:D4', null, 'SH-2'];
+  const make = async () => panel({ shop: await doc('shop', { a: ['SH-1', 'SH-2'], b: ['SH-3'] }) }, cards);
+  const open = await make();
+  open.open = 'shop';
+  assert.deepStrictEqual(walk(open, 6), seen);
+  const folded = await make();
+  folded.cur = 'other';
+  folded.regroup();
+  folded.openProject('shop', cx);
+  assert.deepStrictEqual([folded.sel?.ticket, ...walk(folded, 5)], seen, 'the click that opens it is the first step');
+});
+
+test('panel, clicking a red project: a card gone since the last draw is not walked to', async () => {
+  const cards = [card('D1', { ticket: 'SH-1' }), card('D2', { ticket: 'SH-2' })];
+  const p = await panel({ shop: await doc('shop', { a: ['SH-1', 'SH-2'] }) }, cards);
+  p.open = 'shop';
+  const handler = flat(p.render()).find((x) => x?.args?.id?.[0] === 'pt-p-shop').args.on_click[0];
+  cards.shift(); // answered, not drawn yet
+  handler({}, { ...cx, stop_propagation() {} });
+  assert.deepStrictEqual(p.sel, { node: 'a', ticket: 'SH-2' });
+  cards.push(card('D3', { project: 'shop' }));
+  p.render();
+  cards.shift(); // the same for the click that opens a folded project
+  p.cur = 'other';
+  p.openProject('shop', cx);
+  assert.deepStrictEqual([p.sel, p.looseSel], [null, 'p:D3']);
+});
+
+test('panel, clicking a red project: a card on a far-off task is a stop too, though the panel shows near tasks only', async () => {
+  const far = { id: 'SH-9', title: 'x', state: 'idle', due: '2099-01-01' };
+  const p = await panel({ shop: await doc('shop', { a: ['SH-1'], b: [far] }) }, [card('D1', { ticket: 'SH-1' }), card('D2', { ticket: 'SH-9' })]);
+  p.open = 'shop';
+  assert.deepStrictEqual(walk(p, 3), ['SH-1', 'SH-9', null]);
+});
+
+test('panel, clicking an open project that is not red: it selects the root, as before', async () => {
+  const p = await panel({ shop: await doc('shop', { a: ['SH-1'] }) }, []);
+  p.open = 'shop';
+  nameClick(p);
+  assert.deepStrictEqual([p.sel, p.looseSel], [{ node: 'root' }, null]);
+});
+
+test('a card on a finished task hangs under its project in the loose list, whether the tree or today says it is done', async () => {
+  const { groupCards, projectFlagged } = await mod('logic.js');
+  const docs = { shop: await doc('shop', { a: [{ id: 'SH-1', title: 'x', state: 'done' }], b: ['SH-2', 'SH-3'] }) };
+  const cards = [card('D1', { ticket: 'SH-1' }), card('D2', { ticket: 'SH-2', text: 'see SH-3' }), card('D3', { ticket: 'SH-3' })];
+  const g = groupCards(cards, docs, undefined, new Map(), (id) => id === 'SH-2');
+  assert.deepStrictEqual([...g.byTicket.keys()], ['shop|SH-3']);
+  assert.deepStrictEqual(ids(g.orphans.get('shop')), ['D1', 'D2'], 'not moved on to another task its text mentions');
+  assert.ok(projectFlagged(g, 'shop'));
+});
+
+test('panel: a task today says is done gives its card to the loose list, so the red project still leads to it', async () => {
+  const p = await panel({ shop: await doc('shop', { a: ['SH-1'] }) }, [card('D1', { ticket: 'SH-1' })]);
+  p.today = { items: [{ id: 'SH-1', done: true }] };
+  p.open = 'shop';
+  nameClick(p);
+  assert.deepStrictEqual([p.sel, p.looseSel], [null, 'p:D1']);
+});
+
+// The text of every task row, as drawn: { task id: text }
+const taskText = (row) => flat(row).find((x) => x?.args?.max_h);
+const taskRows = (p) => flat(p.render()).filter((x) => x?.args?.id?.[0]?.startsWith('pt-t-'));
+const rowLabels = (p) => Object.fromEntries(taskRows(p).map((row) => [row.args.id[0].slice(5), taskText(row).kids.join('|')]));
+
+test('panel: a task row names the cards that wait on it, until the task is selected and draws them', async () => {
+  const LONG = 'tracker-1200000000004321';
+  const tasks = ['SH-1', 'SH-2', 'SH-3', 'SH-4', 'SH-5', LONG].map((id) => ({ id, title: 'Title', state: 'idle', due: '2020-01-01' }));
+  const p = await panel({ shop: await doc('shop', { a: tasks }) }, [
+    card('D-7', { title: 'Question', ticket: 'SH-1' }), card('A-8', { ticket: 'SH-2' }), card('D-9', { ticket: 'SH-2' }),
+    card('', { key: 'p:x', uid: 'x', title: 'No number', ticket: 'SH-3' }),
+    card('D-1', { key: 'view:shop:D-1', plugin: 'view', ticket: 'SH-5' }), card('D-10', { ticket: LONG }),
+  ]);
+  p.openTab('work', 's1', cx);
+  assert.deepStrictEqual(p.sel, { node: 'a', ticket: 'SH-1' });
+  assert.strictEqual(rowLabels(p)['SH-1'], 'SH-1 Title', 'selected: not in the row');
+  const drawn = flat(p.render()).find((x) => x?.args?.id?.[0] === 'pc-p:D-7');
+  assert.match(flat(drawn).filter((x) => typeof x === 'string').join(''), /D-7/, 'the card below has its number');
+  p.sel = { node: 'a', ticket: null };
+  assert.deepStrictEqual(rowLabels(p), {
+    'SH-1': 'D-7 SH-1 Title',
+    'SH-2': 'A-8 D-9 SH-2 Title',
+    'SH-3': 'SH-3 Title', // its card has no number
+    'SH-4': 'SH-4 Title', // no card
+    'SH-5': 'SH-5 Title', // a card of the view json
+    [LONG]: 'D-10 TR-4321 Title', // the task's short id stays
+  });
+  assert.deepStrictEqual(taskRows(p).map((row) => taskText(row).args.max_h), tasks.map(() => [51]), 'still cut after three lines');
+});
+
+test('panel: a folded purpose or project shows no card number', async () => {
+  const p = await panel({ shop: await doc('shop', { a: ['SH-1'] }) }, [card('D-7', { ticket: 'SH-1' })]);
+  const shown = () => flat(p.render()).some((x) => typeof x === 'string' && x.includes('D-7'));
+  p.open = 'shop';
+  p.sel = { node: 'a', ticket: null };
+  assert.ok(shown(), 'control: the purpose is open');
+  p.sel = null;
+  assert.ok(!shown(), 'the purpose is folded');
+  p.open = '';
+  assert.ok(!shown(), 'the project is folded');
 });

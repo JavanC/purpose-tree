@@ -13,8 +13,8 @@ import { theme, home, appHome, readTextFile, watchFolder, exec, props, spaces, s
 import { CARDS_KEY, REQUESTS_KEY, ACK_MS, pluginCards, pluginNotices, pluginErrors, addRequest, settlePending, maxSeen } from "./plugins.js";
 import { docFromView, todayFromViews, cardsFromView, answerHint, VIEW_SRC } from "./view-data.js";
 import { W, setLang } from "./words.js";
-import { parseDoc, dot, ticketDot, visibleRows, ticketLabel, groupCards, flaggedNodes, scopeDoc, parseViews, viewFor, migrateViews, viewLabel, viewState, ticketBucket, toggleNode, reviewList, parseNames, looseCards, projectFlagged, firstTabCard, projectsFrom, pickProject, projectLabel, parseCollapsed, spaceColor, projectDotColor, projectNameTone, nodeTone, cardTitle, dedupeTicket, orderTickets, ticketSpinTone, TICKET_MARK, selectNode, selectTicket, pathMarks, shortDate, ticketTail, FLOW, flowFrames, cellFrames, cellsFor, ROW, LINE, CORNER_H, SEG_START, decideCard, switchStyle, tabTicketCount, statusColors, cardsVisible, parseOrder, applyOrder, reorder, dropLine, tabFlagged, decideTicket, autoPick, firstPickTicket, pickInNode, clickPurpose, revealPath, buttonText, wrapUnits, OTHER, shortIds, dragNext, dropOn, parseSpaceMap, parseKept, detailsOpen, parseColorMap, projectFills } from "./logic.js";
-import { ymd, bucket, tabFor, parseTabs, projectInTab, isPersonalSource, parseToday, parseTabMap, parsePanel } from "./today.js";
+import { dot, ticketDot, visibleRows, ticketLabel, groupCards, flaggedNodes, scopeDoc, parseViews, viewFor, migrateViews, viewLabel, viewState, ticketBucket, toggleNode, reviewList, parseNames, looseCards, projectFlagged, firstTabCard, projectsFrom, pickProject, projectLabel, parseCollapsed, spaceColor, projectDotColor, projectNameTone, nodeTone, cardTitle, dedupeTicket, orderTickets, ticketSpinTone, TICKET_MARK, selectNode, selectTicket, pathMarks, shortDate, ticketTail, FLOW, flowFrames, cellFrames, cellsFor, ROW, LINE, CORNER_H, SEG_START, decideCard, switchStyle, tabTicketCount, statusColors, cardsVisible, parseOrder, applyOrder, reorder, dropLine, tabFlagged, decideTicket, projectCards, nextStop, autoPick,firstPickTicket, pickInNode, clickPurpose, revealPath, buttonText, wrapUnits, OTHER, shortIds, dragNext, dropOn, parseSpaceMap, parseKept, detailsOpen, parseColorMap, projectFills } from "./logic.js";
+import { ymd, bucket, tabFor, parseTabs, projectInTab, isPersonalSource, parseTabMap, parsePanel } from "./today.js";
 
 const DIR = "purpose-tree"; // 在 herdr 的 app 資料夾底下
 const CONFIG = "projects.json"; // 在資料夾裡：專案的 tab（指定分頁）與 space 欄位；跟樹資料一起重讀，沒有也行
@@ -180,6 +180,7 @@ export default class PurposeTree extends View {
 
   // 一次只展開一個專案：點另一個就收起前一個；點已展開的那個就收起
   openProject(p, cx) {
+    this.regroup();
     const wasOpen = this.cur === p;
     this.closedByUser = wasOpen;
     this.open = wasOpen ? "" : p;
@@ -188,11 +189,22 @@ export default class PurposeTree extends View {
     const vdoc = this.viewDoc(p);
     if (autoPick({ wasOpen, flagged: this.projFlag?.(p), busy: Boolean(vdoc && dot(vdoc.nodes.get(vdoc.root)).busy) })) {
       const info = (id) => this.todayById?.get(id) ?? null, order = (l) => orderTickets(l, info);
-      const hit = this.group && firstTabCard({ ...this.group, stray: [] }, [p], () => vdoc, order);
+      const hit = this.group && projectCards(this.group, p, vdoc, order)[0];
       const pick = !hit && vdoc && firstPickTicket(vdoc, (tk) => decideTicket(tk, info(tk.id), false), (tk) => !(tk.done || info(tk.id)?.done) && info(tk.id)?.working === true, order);
-      if (hit) this.goTo(hit);
+      if (hit) this.goTo({ project: p, ...hit });
       else if (pick) this.goTo({ project: p, ...pick });
     }
+    this.save();
+    cx.notify();
+  }
+
+  // 展開中的紅字專案再點名稱：換下一張讓它變紅的卡（樹裡的票，再來最下面那區的），最後一張之後取消選取
+  stepCards(cx) {
+    this.regroup(); // 同 openTab：剛被答掉、還沒重畫的卡不走到
+    const p = this.cur, info = (id) => this.todayById?.get(id) ?? null;
+    const next = nextStop(projectCards(this.group, p, this.viewDoc(p), (l) => orderTickets(l, info)), this.sel, this.looseSel);
+    if (next) this.goTo({ project: p, ...next });
+    else { this.sel = null; this.looseSel = null; }
     this.save();
     cx.notify();
   }
@@ -233,7 +245,8 @@ export default class PurposeTree extends View {
     this.allCards = cards;
     // 長數字票號的短號：整個面板一份對照表，撞號判斷涵蓋所有專案的樹上票與審查清單；卡片寫的短號也用同一份反查
     this.short = shortIds(Object.values(docsOf(this.projects)).flatMap((d) => [...[...d.nodes.values()].flatMap((n) => n.tickets.map((x) => x.id)), ...Object.values(d.review ?? {}).flat().map((x) => x.id)]));
-    this.group = groupCards(cards, docsOf(this.projects), this.short, this.names);
+    const done = new Set((this.today.items ?? []).filter((i) => i.done).map((i) => i.id));
+    this.group = groupCards(cards, docsOf(this.projects), this.short, this.names, (id) => done.has(id));
   }
 
   // 三個開關（每個專案各自記）。先把舊收合狀態遷移成新記錄（view），再翻一個。
@@ -342,7 +355,7 @@ export default class PurposeTree extends View {
         // 在專案以外的地方放開、或拖出面板：取消拖曳
         .on_mouse_up("left", (_e, cx) => { if (this.drag) { this.drag = null; cx.notify(); } })
         .on_hover((hovered, cx) => { if (!hovered && this.drag) { this.drag = null; cx.notify(); } })
-        .children([...(this.projects.length ? [] : [note(docFromView(null).err, t.dim)]), ...blocks.flat()]))
+        .children([...(this.projects.length ? [] : W.noProjects).map((x) => note(x, t.muted)), ...blocks.flat()]))
       .children([this.err, ...pluginErrors(this.plugins(), Date.now())].filter(Boolean).map((m) => div().px(14).py(6).text_size(11).text_color(t.blocked).child(m)))
       // 按了 view json 卡片的選項：面板不寫入，這裡顯示記下答案的指令
       .when(Boolean(this.hint), (el) => el.child(h_flex().id("pt-hint").px(14).py(6).flex_wrap().text_size(11).text_color(t.muted).cursor_pointer()
@@ -552,9 +565,10 @@ export default class PurposeTree extends View {
     const marks = pathMarks(plain, this.sel);
     const rows = plain.map((r, i) => ({ ...r, mark: marks[i] }));
     const at = this.sel?.ticket ? plain.findIndex((r) => r.kind === "ticket" && r.node.id === this.sel.node && r.ticket.id === this.sel.ticket) : -1;
-    if (at > 0) this.selRow = at + (d.stale ? 1 : 0);
+    const notes = [...(d.stale ? [d.stale] : []), ...(d.doc.notes ?? [])];
+    if (at > 0) this.selRow = at + notes.length;
     return [
-      ...(d.stale ? [div().px(14).pb(4).text_size(11).text_color(t.muted).child(d.stale)] : []),
+      ...notes.map((s) => div().px(14).pb(4).text_size(11).text_color(t.muted).child(s)),
       ...rows.flatMap((r) => (r.depth === 0
         ? [this.rootRow(p, r.node, true, t, r)]
         : [r.kind === "ticket" ? this.ticketNode(r, t) : this.row(r, t)])),
@@ -604,6 +618,7 @@ export default class PurposeTree extends View {
       // 回饋 10：名稱旁不畫箭頭（展開與否看樹本身）；被藏的沒票子目的由右上「分枝／全樹」開關控制
       .on_click(this.rowClick((cx) => {
         if (!isOpen || !n) return this.openProject(p, cx);
+        if (this.projFlag?.(p)) return this.stepCards(cx);
         this.toggleSel(n.id, cx);
       }));
     return h_flex().id(`pt-pr-${p}`).flex_none().px(8).items_start().when(sel, (el) => el.bg(t.raised))
@@ -648,6 +663,9 @@ export default class PurposeTree extends View {
     const tk = r.ticket, n = r.node, m = r.mark, pc = t.foreground;
     const sel = this.sel?.ticket === tk.id && this.sel.node === n.id;
     const cs = this.group?.byTicket.get(`${this.cur}|${tk.id}`) ?? [];
+    const cardsOpen = cardsVisible(this.sel, n.id, tk.id);
+    // 別的 mod 的卡在別處（例如團隊的 board）也用同一個編號，沒選中也要找得到；view json 的卡照舊
+    const named = cardsOpen ? [] : cs.filter((c) => c.plugin !== VIEW_SRC);
     const ti = this.todayById?.get(tk.id) ?? null;
     const tone = ticketTone(tk, t, cs.length > 0, ti, true);
     const d = ticketDot({ ...tk, done: Boolean(tone.isDone) }, { decide: tone.decide, working: Boolean(ti?.working) });
@@ -670,15 +688,15 @@ export default class PurposeTree extends View {
       .on_click((_e, cx) => { cx.stop_propagation(); this.toggleTicketSel(n.id, tk.id, cx); })
       .child(h_flex().items_start().gap(6).text_size(12)
         .when(Boolean(ti?.flags?.length), (el) => el.child(div().flex_none().text_size(11).line_height("17px").font_semibold().text_color(t.accent).child(ti.flags.join(" "))))
-        .child(div().flex_1().min_w(0).line_height("17px").max_h(51).overflow_hidden().text_color(tone.c).when(tone.isDone, (el) => el.line_through()).child(ticketLabel(tk, this.short)))
+        .child(div().flex_1().min_w(0).line_height("17px").max_h(51).overflow_hidden().text_color(tone.c).when(tone.isDone, (el) => el.line_through()).child(ticketLabel(tk, this.short, named)))
         // 票尾只放一個：有 due＝小一階的日期，日期本身就是 Linear 連結（hover 才加底線）；沒 due＝更小的連結圖示。點票本身是選擇
         .when(tail.kind !== "none", (el) => el.child(tailEl)));
     return h_flex().id(`pt-tr-${tk.id}`).flex_none().px(8).items_start().when(sel, (el) => el.bg(t.raised))
       .children(r.guides.map((on, i) => guideCol(on, m?.cols[i + 1] ? pc : lc, Boolean(m?.cols[i + 1]))))
       .child(elbowCol(r.last, lc, pc, m, r.depth))
       .child(dotCol)
-      // 決策卡只在選中這張票時展開；沒選時票列的紅字（tone.decide）就是提示
-      .child(v_flex().flex_1().min_w(0).child(body).when(cs.length > 0 && cardsVisible(this.sel, n.id, tk.id), (el) => el.child(v_flex().gap(4).pb(4).pr(10).children(cs.map((c) => this.card(c, t, tk.id, tk.title))))));
+      // 決策卡只在選中這張票時展開；沒選時票列的紅字（tone.decide）和卡片編號就是提示
+      .child(v_flex().flex_1().min_w(0).child(body).when(cs.length > 0 && cardsOpen,(el) => el.child(v_flex().gap(4).pb(4).pr(10).children(cs.map((c) => this.card(c, t, tk.id, tk.title))))));
   }
 
   // 有票：實心底＋白字的票數，有進行中再加一圈轉動的弧；沒票：小灰點；planned：虛線圈
@@ -754,15 +772,16 @@ const elbowCol = (last, lc, pc, m, depth) => {
     .child(div().flex_1().when(!last, (el) => el.child(vline(top && !on ? pc : lc, top && !on, SEG_START.elbowBelow))));
 };
 
-// 票一列：號碼＋標題（左緣對齊目的說明）。今日票（today.json）的規則：逾期紅＋日期、今天白、下一工作天淺綠、下下工作天深綠、
-// 其他灰、done 劃線、flags 在前、working 轉圈。待你決定（needs_decision 或有決策卡）用 t.blocked。
-// tree＝目的樹裡的票：due 先用 today.json、沒有就用票自己的，沒 due 的未完成票灰；審查清單（tree=false）沒有 today.json 的票維持白字。
+// 票一列：號碼＋標題（左緣對齊目的說明）。顏色：逾期與今天白、下一工作天淺綠、下下工作天深綠、
+// 其他灰、done 劃線、flags 在前、working 轉圈。標題的 t.blocked 只給待你決定（state 是 waiting 或有決策卡）；
+// 逾期只紅尾端的日期，否則分不出哪張在等人。
+// tree＝目的樹裡的票：due 先用 today 那筆、沒有就用票自己的，沒 due 的未完成票灰；審查清單（tree=false）不在 today 裡的票維持白字。
 function ticketTone(tk, t, hasCard, ti, tree = false) {
   const today = ymd(new Date());
   const isDone = tk.done || ti?.done;
   const decide = decideTicket(tk, ti, hasCard);
   const b = isDone ? 4 : tree ? ticketBucket(tk, ti, today) : ti ? bucket(ti.due, today) : 1;
-  const dueFg = isDone ? t.dim : !tree && !ti ? t.foreground : b === 0 ? t.blocked : b === 2 ? "#a6e3a1" : b === 3 ? "#3fa55b" : b === 4 ? "#7f849c" : t.foreground;
+  const dueFg = isDone ? t.dim : !tree && !ti ? t.foreground : b === 2 ? "#a6e3a1" : b === 3 ? "#3fa55b" : b === 4 ? "#7f849c" : t.foreground;
   return { isDone, decide, b, c: decide ? statusColors(t).decide : dueFg };
 }
 

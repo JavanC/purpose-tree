@@ -140,3 +140,22 @@ test('review round 1: numeric ref/by accepted; impossible dates rejected', () =>
   assert.doesNotMatch(errs, /missing ref/);
   assert.match(errs, /on must be YYYY-MM-DD/);
 });
+
+test('version: in a tree of a later 3.x, fields this skill does not know are warnings; in 3.0 they stay errors', () => {
+  const { validate } = require(V);
+  const base = (version) => `version: "${version}"\nroot:\n  purpose: Root.\n  confirmed:\n    by: J\n    on: 2026-11-19\n`;
+  const extra = '  owner: Ada\n  source:\n    - kind: doc\n      ref: a\n      page: 3\n';
+  const later = validate(parseYaml(base('3.1') + extra));
+  assert.deepStrictEqual(later.errors, []);
+  for (const re of [/3\.1 is newer/, /unknown field "owner"/, /unknown field "page"/]) assert.match(later.warnings.join('\n'), re);
+  const same = validate(parseYaml(base('3.0') + extra)).errors.join('\n');
+  for (const re of [/unknown field "owner"/, /unknown field "page"/]) assert.match(same, re);
+  for (const v of ['4.0', '3', '3.x', '2.9']) assert.match(validate(parseYaml(base(v))).errors.join('\n'), /version must be/, v);
+});
+
+test('x- fields are the project\'s own: any value, no warning', () => {
+  const { validate } = require(V);
+  const base = 'version: "3.0"\nroot:\n  purpose: Root.\n  confirmed:\n    by: J\n    on: 2026-11-19\n';
+  assert.deepStrictEqual(validate(parseYaml(`${base}  x-owner: Ada\n  x-cost:\n    per_month: 3\n`)), { errors: [], warnings: [] });
+  assert.match(validate(parseYaml(`${base}  x-: Ada\n`)).errors.join('\n'), /unknown field "x-"/);
+});

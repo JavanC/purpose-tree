@@ -17,6 +17,7 @@ const zh = {
   notInTree: (node) => `寫的目的 ${node} 不在樹上`,
   mismatch: (node, line) => `標籤 ${node}，描述寫 ${line}（以標籤為準）`,
   // 資料層（view-data.js）
+  noProjects: ["還沒有專案。在你的專案資料夾裡：", "1. 安裝 skills：npx skills add JavanC/purpose-tree", "2. 在 coding agent 裡輸入 /pt-plant。它會起草目的樹，確認後把這個專案接到這個面板。"],
   noData: "目的樹資料還沒產生：用 view.cjs --json --all 寫進這個資料夾",
   broken: "目的樹資料格式壞了",
   notView: "目的樹資料格式不認得（要 view.cjs --json 的輸出）",
@@ -24,6 +25,8 @@ const zh = {
   oneRoot: "目的樹資料格式不認得（要剛好一個根）",
   asked: (d) => `${d} 提問`, purposePath: (p) => `目的：${p}`,
   recordAnswer: (cmd) => `記下答案：${cmd}`,
+  newerFile: "資料來自比較新的版本，有些內容可能沒顯示：請更新 skills，再跑一次 /pt-plant",
+  unknownState: (state, ids, more) => `不認得的狀態「${state}」，先當成 idle：${ids.join("、")}${more ? `，還有 ${more} 張` : ""}`,
 };
 const en = {
   loading: "Loading…",
@@ -43,6 +46,7 @@ const en = {
   review: { unlabeled: "No purpose", unknown_node: "Unknown node", new_purpose: "Needs new purpose", mismatch: "Label mismatch" },
   notInTree: (node) => `names ${node}, which is not in the tree`,
   mismatch: (node, line) => `label ${node}, text says ${line} (the label wins)`,
+  noProjects: ["No projects yet. In your project's folder:", "1. Install the skills: npx skills add JavanC/purpose-tree", "2. In your coding agent, type /pt-plant. It drafts the purpose tree and, once you agree, connects the project to this panel."],
   noData: "No data yet: write view.cjs --json --all output into this folder",
   broken: "The data is not valid JSON",
   notView: "Not a view json (view.cjs --json)",
@@ -50,6 +54,8 @@ const en = {
   oneRoot: "Not a view json: it needs exactly one root",
   asked: (d) => `asked ${d}`, purposePath: (p) => `purpose: ${p}`,
   recordAnswer: (cmd) => `Record the answer: ${cmd}`,
+  newerFile: "The data is from a newer version, and some of it may not show: update the skills, then run /pt-plant again",
+  unknownState: (state, ids, more) => `Unknown state "${state}", shown as idle: ${ids.join(", ")}${more ? ` and ${more} more` : ""}`,
 };
 export const WORDS = { en, "zh-TW": zh };
 export const W = { ...en };

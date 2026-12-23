@@ -191,6 +191,8 @@ function parseYaml(text) {
 
 // ── Validation ────────────────────────────────────────────────────────────
 
+const MINOR = 0; // the newest 3.x this validator knows every field of
+const OWN_KEY = /^x-[\w-]*\w$/; // x-owner: a field of the project's own; no script here reads or changes it
 const NODE_KEYS = new Set([
   'id', 'purpose', 'realized_by', 'status', 'status_note', 'paused_reason',
   'metrics', 'tests', 'health_check', 'agents', 'goals', 'reviewed', 'confirmed', 'source',
@@ -218,12 +220,20 @@ function validate(doc) {
   const ids = new Map();
 
   if (!doc || typeof doc !== 'object' || Array.isArray(doc)) return { errors: ['document is not a mapping'], warnings };
-  if (String(doc.version) !== '3.0') errors.push(`version must be "3.0" (got ${JSON.stringify(doc.version)})`);
+  const [, minor] = /^3\.(\d+)$/.exec(String(doc.version)) || [];
+  const later = Number(minor) > MINOR;
+  if (minor === undefined) errors.push(`version must be "3.${MINOR}" (got ${JSON.stringify(doc.version)})`);
+  if (later) warnings.push(`version ${doc.version} is newer than this skill reads (3.${MINOR}): update the skills; a field it does not know is only a warning`);
   if (!doc.root) { errors.push('missing root'); return { errors, warnings }; }
+
+  // In a tree of our own version an unknown field is a typo; in a later one it may be a field we do not have yet.
+  const checkKeys = (x, known, where) => {
+    for (const k of Object.keys(x)) if (!known.has(k)) (later ? warnings : errors).push(`${where}: unknown field "${k}"`);
+  };
 
   function checkNode(n, where, isRoot) {
     if (!n || typeof n !== 'object' || Array.isArray(n)) { errors.push(`${where}: not a node`); return; }
-    for (const k of Object.keys(n)) if (!NODE_KEYS.has(k)) errors.push(`${where}: unknown field "${k}"`);
+    checkKeys(Object.fromEntries(Object.entries(n).filter(([k]) => !OWN_KEY.test(k))), NODE_KEYS, where);
     if (typeof n.purpose !== 'string' || !n.purpose.trim()) errors.push(`${where}: missing purpose`);
     if (!isRoot && !n.id) errors.push(`${where}: sub-purpose needs an id`);
     if (n.id) {
@@ -267,7 +277,7 @@ function validate(doc) {
     } else if (typeof c !== 'object' || Array.isArray(c)) {
       errors.push(`${where}: confirmed must be a mapping with by and on`);
     } else {
-      for (const k of Object.keys(c)) if (!CONFIRMED_KEYS.has(k)) errors.push(`${where}.confirmed: unknown field "${k}"`);
+      checkKeys(c, CONFIRMED_KEYS, `${where}.confirmed`);
       if (!text(c.by)) errors.push(`${where}.confirmed: missing by`);
       if (c.on === undefined || c.on === null || c.on === '') errors.push(`${where}.confirmed: missing on`);
       else if (!DATE.test(String(c.on))) errors.push(`${where}.confirmed: on must be YYYY-MM-DD (got "${c.on}")`);
@@ -278,7 +288,7 @@ function validate(doc) {
       else n.source.forEach((s, j) => {
         const at = `${where}.source[${j}]`;
         if (!s || typeof s !== 'object' || Array.isArray(s)) { errors.push(`${at}: must be a mapping`); return; }
-        for (const k of Object.keys(s)) if (!SOURCE_KEYS.has(k)) errors.push(`${at}: unknown field "${k}"`);
+        checkKeys(s, SOURCE_KEYS, at);
         if (s.kind && !SOURCE_KINDS.has(s.kind)) errors.push(`${at}: unknown kind "${s.kind}" (${[...SOURCE_KINDS].join('|')})`);
         if (!s.kind) errors.push(`${at}: missing kind`);
         if (!text(s.ref)) errors.push(`${at}: missing ref`);
@@ -290,7 +300,7 @@ function validate(doc) {
       else n.reviewed.forEach((r, j) => {
         const at = `${where}.reviewed[${j}]`;
         if (!r || typeof r !== 'object' || Array.isArray(r)) { errors.push(`${at}: must be a mapping`); return; }
-        for (const k of Object.keys(r)) if (!REVIEWED_KEYS.has(k)) errors.push(`${at}: unknown field "${k}"`);
+        checkKeys(r, REVIEWED_KEYS, at);
         for (const k of ['kind', 'said', 'answer', 'on']) if (r[k] === undefined || r[k] === null || r[k] === '') errors.push(`${at}: missing ${k}`);
         if (r.kind && !REVIEWED_KINDS.has(r.kind)) errors.push(`${at}: unknown kind "${r.kind}"`);
         if (r.answer && !REVIEWED_ANSWERS.has(r.answer)) errors.push(`${at}: answer must be declined|kept|accepted (got "${r.answer}")`);

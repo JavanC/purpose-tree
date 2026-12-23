@@ -1,6 +1,8 @@
 ---
 name: purpose-reconcile
 description: At the end of a work session, propose updates to a project's purpose tree so each purpose's realized_by matches what the code now does, and flag changes that serve no purpose. Use when wrapping up a session in a project that has purpose-tree.yaml or architecture.yaml, or when asked to reconcile (formerly "sync") the purpose tree.
+metadata:
+  version: "1.0.0"
 ---
 
 Keep the project's purpose tree in step with its implementations. Uses the
@@ -75,7 +77,8 @@ explicitly accepts a session-end review item (step 2b); never edit one on your o
    `--new <candidate>`. Each entry of
    `lost_measurement` is a **gap** item: "`<node>`: `<duty>` lost its metric after `<old>` was
    replaced — add a metric, or say it was dropped on purpose". Method:
-   [purpose-tree](../purpose-tree/SKILL.md) "Replacing an implementation". Rename-only edits
+   [purpose-tree](../purpose-tree/SKILL.md) "Replacing an implementation". When the output has
+   `all_measured`, show that line to the human, so they know the duties were compared. Rename-only edits
    print nothing. Do not skip this because every health check is green: a lost duty shows
    no red.
 
@@ -146,6 +149,9 @@ explicitly accepts a session-end review item (step 2b); never edit one on your o
    ```
 
    If validation fails, fix your edit or revert it. Never leave an invalid tree.
+
+   When an accepted answer added, renamed or removed a purpose and `purpose-tree.tracker.json` exists, bring the
+   task labels in line: [purpose-plant](../purpose-plant/SKILL.md), "Labels after the tree changed".
 
 6. **Print the summary line** as the last line of your output, exactly:
 

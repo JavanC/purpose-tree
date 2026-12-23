@@ -1,6 +1,8 @@
 ---
 name: purpose-review
 description: Review a project's existing purpose tree as a whole — tree-wide gaps, implementations that no longer exist, stale nodes, failing health checks. Use only when the human asks to review the purpose tree (e.g. "review the tree"). Building a tree that does not exist yet is purpose-plant; if asked to build one, hand over to it.
+metadata:
+  version: "1.0.0"
 ---
 
 Review a project's purpose tree. Uses the [purpose-tree](../purpose-tree/SKILL.md)
@@ -57,7 +59,7 @@ Turn the facts into items. Skip anything with nothing to say.
 | `health_checks` with `status: failing` | The purpose is not being met, or the check is wrong. Say which you think. |
 | `status: false_green` | The check exits 0 even with its `fails_when` applied. It judges nothing: propose a check that would fail, or a better `fails_when`. |
 | `status: no_check` | The node claims a `health_check` without `fails_when`. It counts as no check: propose a `fails_when`, `kind: manual`, or move it to `tests`. |
-| `awaiting` (key present) | What `purpose-work` left to verify, from `purpose-tree.work.yaml`. `checked` entries were covered by `health_checks` above (read their `status`). `no_check` entries are a **gap**: the node has no `health_check`, so nothing can say whether the work helped; propose one (`fails_when`, or `kind: manual`). `unknown_node` entries name a node that is not in the tree: ask whether it was renamed or deleted, then fix the work file. A `manual_before_work` status means the manual check was last run before the work: it is not cleared; ask the `owner` to run it. With `--run-checks`, `cleared` lists the nodes whose entries were removed: they were run once, so report them now. |
+| `awaiting` (key present) | What `purpose-work` left to verify, from `purpose-tree.work.yaml`. `checked` entries were covered by `health_checks` above (read their `status`). `no_check` entries are a **gap**: the node has no `health_check`, so nothing can say whether the work helped; propose one (`fails_when`, or `kind: manual`). They stay in the work file until the human answers: an accepted check clears them on the next run; when the human says it needs no check or was verified another way, put the node in `settled` of `--record`. `unknown_node` entries name a node that is not in the tree: ask whether it was renamed or deleted, then fix the work file. A `manual_before_work` status means the manual check was last run before the work: it is not cleared; ask the `owner` to run it. With `--run-checks`, `cleared` lists the nodes whose entries were removed: they were run once, so report them now. |
 | `status: negative_error` | The `fails_when` itself failed or timed out. Fix it. |
 | `status: manual_overdue` | A manual check is older than its `every_days`. Ask the `owner` to run it and update `last_run`. |
 | `status: ok` / `manual_ok` | Nothing to raise. |
@@ -144,12 +146,14 @@ repeats".
    {"on": "2026-10-29",
     "answers": [{"node": "poller", "kind": "better_means", "said": "replace the hourly poll with a webhook",
                  "answer": "declined", "evidence": "scripts/poll.js, 4 fixes in 30 days"}],
-    "confirm": [{"node": "sync", "by": "Ada"}]}
+    "confirm": [{"node": "sync", "by": "Ada"}],
+    "settled": ["login_works"]}
    ```
 
    `answer` is `declined` (rejected or unanswered), `kept` or `accepted`. An entry for the
    same `kind` and `said` is updated, not duplicated. `confirm` lists nodes the human said
-   yes to. It writes the tree, checks it stays valid and writes nothing otherwise. Health
+   yes to. `settled` lists `awaiting` nodes the human answered for; their `awaiting_check` entries are
+   dropped from the work file. It writes the tree, checks it stays valid and writes nothing otherwise. Health
    facts and held items are not recorded, except a `stale` answer (and a `delete` answer: record it as `kind: delete` on the **parent** of the deleted node, because `reviewed` needs a node that still exists): record it as
    `kind: stale`, so the node is asked again only after the stale threshold.
 3. Validate. Never leave an invalid tree:
@@ -158,7 +162,9 @@ repeats".
    node <purpose-tree-skill>/scripts/validate.cjs
    ```
 
-4. End with one line:
+4. When you added, renamed or removed a purpose and `purpose-tree.tracker.json` exists, bring the task labels in
+   line: [purpose-plant](../purpose-plant/SKILL.md), "Labels after the tree changed".
+5. End with one line:
 
    ```
    purpose-review: mode=<review> items=<N> accepted=<N> rejected=<N>

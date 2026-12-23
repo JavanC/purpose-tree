@@ -43,6 +43,20 @@ test('continuity case: reports 教訓落地 and 交付物落地 as lost measurem
   assert.strictEqual(old.duties.find((d) => d.name === '孤兒 worktree').covered_by, '孤兒 worktree 數');
 });
 
+test('says so in one line when every duty still has a metric, and only then', () => {
+  const said = (after, duties) => {
+    const r = repoWith(mini(node('a', ['full closeout'])), mini(node('a', [after])));
+    const f = path.join(r.dir, 'duties.json');
+    fs.writeFileSync(f, JSON.stringify(duties));
+    return r.run('--duties', f).out.all_measured;
+  };
+  assert.strictEqual(said('light closeout', { 'full closeout': ['孤兒 worktree'] }), 'all 1 duties of the 1 replaced implementations still have a metric');
+  assert.strictEqual(said('light closeout', { 'full closeout': ['孤兒 worktree', 'lessons'] }), undefined, 'one is lost');
+  assert.strictEqual(said('light closeout', {}), undefined, 'duties not given');
+  assert.strictEqual(said('light closeout', { 'full closeout': [] }), undefined, 'an empty list proves nothing');
+  assert.strictEqual(said('Full-closeout', { 'full closeout': ['孤兒 worktree'] }), undefined, 'only renamed');
+});
+
 test('replaced items with no duties supplied are listed as duties_needed, never silently passed', () => {
   const r = repoWith(FIX('continuity-before.yaml'), FIX('continuity-after.yaml'));
   const { out } = r.run();

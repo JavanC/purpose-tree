@@ -96,7 +96,11 @@ function main() {
       replaced.push({ node: o.id, old: impl, duties: ds });
     }
   }
-  process.stdout.write(JSON.stringify({ tree, base, replaced, lost_measurement: lost, duties_needed: needed }, null, 2) + '\n');
+  // Said only when something was compared: with no duty listed, nothing lost proves nothing.
+  const kept = replaced.reduce((n, r) => n + (r.duties || []).length, 0);
+  const all = kept && !lost.length && !needed.length && replaced.every((r) => r.duties.length)
+    ? { all_measured: `all ${kept} duties of the ${replaced.length} replaced implementations still have a metric` } : {};
+  process.stdout.write(JSON.stringify({ tree, base, replaced, lost_measurement: lost, duties_needed: needed, ...all }, null, 2) + '\n');
 }
 
 main();

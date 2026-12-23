@@ -1,0 +1,515 @@
+# purpose-tree.yaml — 這個 repo 自己的目的樹（Purpose Tree 管理自己）
+# 每個節點是一個「目的」（為什麼），不是系統。系統只是實現目的的手段。
+#
+# 節點格式（v3.0）：
+#   purpose:       為什麼存在（服務哪個上層目的）
+#   realized_by:   手段清單：字串＝實作；有 purpose 的物件＝子目的（要有 id）
+#   id:            子目的必填，整棵樹內不可重複
+#   status:        active | paused | planned（預設 active）。不再需要的目的直接刪除。
+#   status_note:   自由文字：目前狀況、已知缺口
+#   paused_reason: status 為 paused 或 planned 時必填：為什麼，以及怎麼恢復
+#   metrics:       怎麼衡量成效 [{name, source, healthy}]
+#   tests:         葉節點層級的驗證 [測試檔樣式]
+#   health_check:  {command, fails_when} 或 {kind: manual, owner, last_run}。所驗的資料不存在時必須失敗。
+#
+# 兩棵子樹：in_project（A 樹：skill 在專案裡做什麼）與 self_improvement（B 樹：skill 自己怎麼變好）。
+#
+# 最後更新：2026-12-23
+
+version: "3.0"
+last_synced: 6441a167e75f9ba6a4c594e0caecc79477990ea4
+
+root:
+  purpose: >-
+    幫專案從目的出發——目的清楚、工作圍繞目的推進、實作可以一直換，並讓這份幫助本身持續變好。
+  confirmed:
+    by: "maintainer"
+    on: 2026-12-18
+  realized_by:
+    - id: in_project
+      purpose: 讓每個專案從目的出發：目的清楚、穩定，工作圍繞目的推進，實作才能一直換。
+      confirmed:
+        by: "maintainer"
+        on: 2026-12-18
+      status_note: 2026-12-18 v3 改寫（只放目的的第一步），等人確認。
+      realized_by:
+        - id: purposes_written
+          purpose: 目的可以被寫下來。
+          confirmed:
+            by: "maintainer"
+            on: 2026-11-20
+          realized_by:
+            - id: node_format
+              purpose: 一份共用的節點格式（schema v3.0），所有工具都用同一種方式讀。
+              confirmed:
+                by: "maintainer"
+                on: 2026-11-20
+              realized_by:
+                - skills/purpose-tree/
+            - id: top_down
+              purpose: >-
+                任何一層的目的都由人確認；AI 提議實作，目的只能擬草稿讓人確認。
+              confirmed:
+                by: "maintainer"
+                on: 2026-11-20
+              realized_by:
+                - skills/purpose-tree/SKILL.md
+            - id: bootstrap
+              purpose: >-
+                既有專案可以自行起步：掃描程式碼，推出一份草稿樹交給人確認。
+              confirmed:
+                by: "maintainer"
+                on: 2026-11-20
+              realized_by:
+                - skills/purpose-plant/
+            - id: drafts_and_confirmation
+              purpose: >-
+                人有沒有確認過某個目的，機器讀得出來：節點帶 confirmed {by, on}；
+                沒有人可問的問題，放進有版本的待確認檔，不用自由文字標記或 session 紀錄。
+              confirmed:
+                by: "maintainer"
+                on: 2026-11-20
+              realized_by:
+                - skills/purpose-tree/scripts/confirm.cjs
+                - skills/purpose-tree/scripts/pending.cjs
+        - id: purposes_aligned
+          purpose: 目的與實作保持一致。
+          confirmed:
+            by: "maintainer"
+            on: 2026-11-20
+          realized_by:
+            - id: sync_realized_by
+              purpose: >-
+                實作的變動要回到樹上：session 結束時提出 realized_by 的更新，
+                由人接受或拒絕，不默默寫入。
+              confirmed:
+                by: "maintainer"
+                on: 2026-11-20
+              realized_by:
+                - skills/purpose-reconcile/
+            - id: gaps_visible
+              purpose: >-
+                缺口看得見：沒有實作的目的，以及不服務任何目的的實作。
+              confirmed:
+                by: "maintainer"
+                on: 2026-11-20
+              realized_by:
+                - skills/purpose-reconcile/scripts/changes.cjs
+                - skills/purpose-review/scripts/review.cjs
+        - id: tree_healthy
+          purpose: 樹本身是健康的。
+          confirmed:
+            by: "maintainer"
+            on: 2026-11-20
+          realized_by:
+            - id: structurally_valid
+              purpose: 格式檢查通過、沒有孤兒節點、paused／planned 節點都寫了原因。
+              confirmed:
+                by: "maintainer"
+                on: 2026-11-20
+              realized_by:
+                - skills/purpose-tree/scripts/validate.cjs
+                - skills/purpose-reconcile/scripts/changes.cjs (exit 4 on an unparseable tree)
+            - id: tree_shape_follows_work
+              purpose: >-
+                樹的形狀跟著工作走：當一個目的的實作顯示出不同的「為什麼」，
+                這個目的就拆開、合併，或長出子目的。
+              confirmed:
+                by: "maintainer"
+                on: 2026-11-20
+              realized_by:
+                - skills/purpose-review/scripts/review.cjs (spread, coarse_implementations, shared_implementations)
+                - skills/purpose-review/SKILL.md (purpose-structure pass)
+            - id: no_false_greens
+              purpose: 所驗的資料不存在時，health_check 必須失敗。
+              confirmed:
+                by: "maintainer"
+                on: 2026-11-20
+              realized_by:
+                - skills/purpose-tree/scripts/validate.cjs
+                - skills/purpose-review/SKILL.md
+            - id: periodic_review
+              purpose: 整棵樹定期被完整看過一次，過時的目的與缺口不會一直留著。
+              confirmed:
+                by: "maintainer"
+                on: 2026-12-23
+              realized_by:
+                - skills/purpose-review/SKILL.md
+                - "維護者自己的每週排程（不在這個 repo：定期把整棵樹看一遍）"
+              status_note: 這個 repo 裡沒有「定期」：purpose-review 只在人要求時跑，定期要靠使用者自己的排程。
+        - id: project_improves
+          purpose: 專案自然會變得更好。
+          confirmed:
+            by: "maintainer"
+            on: 2026-11-20
+          realized_by:
+            - id: effective
+              purpose: 提出的改動真的讓專案更靠近它的目的。
+              confirmed:
+                by: "maintainer"
+                on: 2026-11-20
+              status: planned
+              paused_reason: 要看試點資料才能判斷。兩週試點結束後恢復。
+            - id: better_means
+              purpose: >-
+                review 會建議更好的方式來實現某個目的，也會指出值得自動化的重複手工作業。
+              confirmed:
+                by: "maintainer"
+                on: 2026-11-20
+              realized_by:
+                - skills/purpose-review/SKILL.md (improvement pass)
+                - skills/purpose-review/scripts/sessions.cjs
+            - id: no_rabbit_holing
+              purpose: >-
+                提案的大小要跟目的所在的層級相稱；同一個節點一直在改，
+                就停下來回頭看上層目的。
+              confirmed:
+                by: "maintainer"
+                on: 2026-11-20
+              realized_by:
+                - skills/purpose-tree/scripts/tree.cjs
+                - skills/purpose-reconcile/SKILL.md
+            - id: low_friction
+              purpose: >-
+                這個 skill 容易上手、不費力。怎麼做（何時出現、問幾個問題）由實現它的手段決定。
+              confirmed:
+                by: "maintainer"
+                on: 2026-11-20
+              status_note: 有沒有達到，要看試點回饋判斷。
+              realized_by:
+                - skills/purpose-review/SKILL.md (one list top down, 10-item budget, reviewed record)
+                - skills/purpose-review/scripts/review.cjs (noted_by on unowned entries)
+                - skills/purpose-reconcile/SKILL.md (silent when nothing changed)
+                - skills/purpose-reconcile/scripts/changes.cjs (lag over realized paths, sync_ignore, session view when far behind)
+                - skills/purpose-reconcile/scripts/pending.cjs (pending block for the lead when nobody can be asked)
+                - skills/pt-plant/ (entry only a human calls; hands over to purpose-plant)
+                - skills/pt-grow/ (entry only a human calls; hands over to purpose-work, then purpose-decide)
+                - skills/pt-tend/ (entry only a human calls; hands over to purpose-reconcile)
+                - skills/pt-prune/ (entry only a human calls; hands over to purpose-review)
+
+        - id: private_history_stays_local
+          purpose: >-
+            讀專案的私有歷史（session 逐字稿）要自己選擇啟用、只留在本機，
+            而且在 AI 看到之前先去識別化。
+          confirmed:
+            by: "maintainer"
+            on: 2026-11-20
+          realized_by:
+            - skills/purpose-review/scripts/sessions.cjs
+
+        - id: tree_visible
+          purpose: >-
+            樹，以及服務各個目的的工作，一眼就看得到：人不用打開 YAML，
+            就知道每個目的底下有哪些工作、哪些目的待驗。
+          confirmed:
+            by: "maintainer"
+            on: 2026-12-18
+          realized_by:
+            - "維護者自己的排程（不在這個 repo：定期把樹與每個節點的任務寫成面板讀的資料檔）"
+            - "維護者自己的 herdr 面板（不在這個 repo：縮排樹加狀態圓點）"
+            - skills/purpose-tree/adapters/views/cli/view.cjs
+            - id: work_state_glance
+              purpose: 每個目的底下的工作，在進行、卡在等人、還是沒人動，一眼分得出。
+              confirmed:
+                by: "maintainer"
+                on: 2026-12-18
+              status: active
+              realized_by:
+                - skills/purpose-tree/adapters/views/cli/view.cjs
+                - "維護者自己的 herdr 面板（不在這個 repo）"
+              tests:
+                - skills/purpose-tree/tests/view.test.cjs
+              status_note: >-
+                測試：active、waiting、idle 各一張任務掛同一個目的，輸出各自可辨；決策卡未答的任務算 waiting。
+                「即時」交給 stale_data_flagged。
+            - id: purpose_workload_glance
+              purpose: 每個目的底下有多少工作。
+              confirmed:
+                by: "maintainer"
+                on: 2026-12-18
+              status: active
+              realized_by:
+                - skills/purpose-tree/adapters/views/cli/view.cjs
+                - "維護者自己的 herdr 面板（不在這個 repo）"
+              tests:
+                - skills/purpose-tree/tests/view.test.cjs
+              status_note: >-
+                測試：非零 fixture，父節點的數字＝子樹加總；--depth 收合時也一樣。
+            - id: purpose_health_visible
+              purpose: 每個目的的檢查結果看得出來。
+              confirmed:
+                by: "maintainer"
+                on: 2026-12-18
+              status: active
+              realized_by:
+                - skills/purpose-tree/adapters/views/cli/view.cjs
+                - "維護者自己的 herdr 面板（不在這個 repo）"
+              tests:
+                - skills/purpose-tree/tests/view.test.cjs
+              status_note: >-
+                測試：ok、failing、false_green、no_check、negative_error、manual_ok、manual_overdue、
+                paused、planned、待驗，每種一個節點，輸出各自可辨；檢查檔裡沒有的 command 檢查是 not_run，不算 ok。
+                view 不跑檢查，只讀存下來的 review.cjs --run-checks 輸出。
+            - id: stale_data_flagged
+              purpose: 資料過期或壞掉時明確標出，不冒充最新。工作狀態、工作數、檢查結果都適用。
+              confirmed:
+                by: "maintainer"
+                on: 2026-12-18
+              status: active
+              realized_by:
+                - skills/purpose-tree/adapters/views/cli/view.cjs
+                - "維護者自己的 herdr 面板（不在這個 repo）"
+              tests:
+                - skills/purpose-tree/tests/view.test.cjs
+              status_note: >-
+                測試：壞掉、超過時限的任務檔與檢查檔各一個 fixture，工作狀態、工作數、檢查結果都標 stale；
+                新鮮的檔案不標（陰性對照）。時限預設任務 60 分鐘、檢查 7 天，可用參數改。
+            - id: purpose_to_work_link
+              purpose: 從任何目的，一步就到它底下的工作。
+              confirmed:
+                by: "maintainer"
+                on: 2026-12-18
+              status: active
+              realized_by:
+                - skills/purpose-tree/adapters/views/cli/view.cjs
+                - "維護者自己的 herdr 面板（不在這個 repo）"
+              tests:
+                - skills/purpose-tree/tests/view.test.cjs
+              status_note: >-
+                測試：有任務的節點都列出任務並附連結；--node 只看一個目的的子樹；0 任務的節點不算樣本。
+            - id: view_fits_attention
+              purpose: 畫面只放人現在該注意的工作，其他的要看時拿得到。
+              confirmed:
+                by: "maintainer"
+                on: 2026-12-18
+              status: active
+              realized_by:
+                - skills/purpose-tree/adapters/views/cli/view.cjs
+                - "維護者自己的 herdr 面板（不在這個 repo）"
+              tests:
+                - skills/purpose-tree/tests/view.test.cjs
+              status_note: >-
+                測試：沒有 due 的 idle 任務預設不列、不計數，畫面註明藏了幾張；--all 後列出的項目和計數一致。
+          status_note: >-
+            2026-12-14 擬的草稿，2026-12-18 v3 改寫字句。
+            維護者自己的 herdr 面板之外，view.cjs 讓沒有 herdr 的人也看得到；別人也能安裝面板。由 6 個子節點驗。
+
+        - id: work_from_purpose
+          purpose: >-
+            工作圍繞目的推進：每件工作從一個目的出發，一路到做完都綁著它的目的。
+          confirmed:
+            by: "maintainer"
+            on: 2026-12-18
+          status: planned
+          paused_reason: 子節點大多還沒實作。其中 intake、done_work_returns 恢復後，本節點改 active。
+          status_note: 2026-12-18 v3 新增，等人確認。由子節點驗。
+          realized_by:
+            - id: intake
+              purpose: 新想法開工前，先對到一個目的；沒有合適的，就擬一個草稿目的，等人在審樹時決定。
+              confirmed:
+                by: "maintainer"
+                on: 2026-12-18
+              status: active
+              realized_by:
+                - skills/purpose-work/SKILL.md
+                - skills/purpose-work/scripts/work.cjs
+                - skills/purpose-tree/scripts/locate.cjs
+                - skills/purpose-tree/scripts/pending.cjs
+              tests:
+                - skills/purpose-work/tests/work.test.cjs
+                - skills/purpose-tree/tests/locate.test.cjs
+                - skills/purpose-tree/tests/pending.test.cjs
+              status_note: >-
+                2026-12-18 intake 步驟（locate、候選最多 3 個、三格、pre-mortem、草稿寫進 pending、工作紀錄）已實作並有測試；
+                候選路徑格式不比對樹，只有 chose 會查是否在樹裡。草稿在 purpose-review 轉正（review SKILL.md 已寫處理方式，review.cjs 還沒有對應程式）。
+                人工抽查要等任務建立與入口 /pt-grow 做完才抽得到，此前不抽：每 30 天由維護者
+                抽近 30 天新建的任務 10 張，每張要有 intake 紀錄、候選路徑和 pre-mortem 原因；
+                只帶「目的：」、沒有 intake 紀錄的算失敗。
+            - id: work_tied_to_purpose
+              purpose: 每件工作一建立就綁一個目的，綁到待確認的草稿目的也算。
+              confirmed:
+                by: "maintainer"
+                on: 2026-12-18
+              realized_by:
+                - "維護者自己的開票流程（不在這個 repo：開票預覽要寫「目的：<節點 id>」，沒寫由 PreToolUse hook 擋下）"
+                - skills/purpose-work/adapters/gates/claude-code/gate.cjs
+              metrics:
+                - name: binding_rate
+                  source: 任務來源近 14 天新建的任務，綁草稿目的也算綁
+                  healthy: binding_rate>=0.9
+              status_note: >-
+                2026-12-14 擬的草稿，2026-12-18 v3 改寫字句並從 purposes_aligned 搬到這裡
+                （id 不變），等人確認。
+                驗證（預定）：建立沒有目的的任務一定被拒；綁草稿目的、而且待確認檔裡有那個 slug 的，會被接受。
+            - id: unbound_work_surfaced
+              purpose: 從別處進來的工作，沒綁目的或綁到不存在的節點，會被列出來。
+              confirmed:
+                by: "maintainer"
+                on: 2026-12-18
+              status: planned
+              paused_reason: 現行實作只在維護者自己的 herdr 面板（不在這個 repo），還沒有進 repo 的實作與測試。實作 PR 合併、測試進 repo 後改 active。
+              status_note: >-
+                與 gaps_visible 的分界：gaps_visible 管實作（沒有目的的程式碼路徑、沒有實作的目的），
+                工作（任務、分支）沒綁目的歸本節點；綁草稿目的的工作另列，不算未綁。
+                驗證（預定）：fixture 各 1 張無目的、壞節點、綁草稿、正常 → 前兩張在未綁目的，
+                綁草稿在另一列，正常的不列。
+            - id: done_work_returns
+              purpose: 做完的工作回到目的，成為收工對帳的證據。
+              confirmed:
+                by: "maintainer"
+                on: 2026-12-18
+              status: planned
+              paused_reason: 工作紀錄與收工對帳都還沒實作。實作 PR 合併、測試進 repo 後改 active。
+              status_note: >-
+                獨立成節點，不併進 purpose_health_visible：「做完怎麼回到目的」有自己的驗證，
+                「待驗」的顯示歸 purpose_health_visible，兩者不重疊。
+                驗證（預定）：fixture 有一張綁 X 的已完成任務，它的 commit 帶 `Purpose-Task:` trailer，
+                改的檔案不在 X 的 realized_by → 收工對帳的輸出在 X 底下列出這張任務，並提議加入該路徑。
+            - id: decisions_unblock_work
+              purpose: 卡在人的工作，能靠它的目的很快被決定。
+              confirmed:
+                by: "maintainer"
+                on: 2026-12-18
+              status: active
+              status_note: 由子節點驗。
+              realized_by:
+                - id: decision_context_from_tree
+                  purpose: 決策的背景來自目的路徑，卡片只寫要決定什麼和每個選項一行代價，人看了就夠決定。
+                  confirmed:
+                    by: "maintainer"
+                    on: 2026-12-18
+                  status: active
+                  realized_by:
+                    - skills/purpose-decide/SKILL.md
+                    - skills/purpose-decide/scripts/decide.cjs
+                  tests:
+                    - skills/purpose-decide/tests/decide.test.cjs
+                  status_note: >-
+                    2026-12-18 卡片（要決定什麼、每個選項一行代價、根到節點的目的路徑；任務經 intake 對到節點，
+                    綁草稿的任務顯示在父節點路徑下）已實作並有測試。人工驗證要等入口 /pt-grow 做完、真的有卡片產生才抽得到，此前不抽：
+                    每 30 天由維護者抽 5 張卡做 A/B。只看卡片答不出「為什麼要決定」（對照）；
+                    看卡片加目的路徑答得出，而且不用追問就能選。
+                - id: decision_in_place
+                  purpose: 在看到工作的地方回答或追問，答案不會遺失，會記回決策來源。
+                  confirmed:
+                    by: "maintainer"
+                    on: 2026-12-18
+                  status: active
+                  realized_by:
+                    - skills/purpose-decide/SKILL.md
+                    - skills/purpose-decide/scripts/decide.cjs
+                  tests:
+                    - skills/purpose-decide/tests/decide.test.cjs
+                  status_note: >-
+                    2026-12-18 決策來源是 purpose-tree.decisions.yaml（草稿未定的格式，選最小的）。
+                    測試：寫回成功 → 來源有答案、待決清單少一題；寫回失敗 → 答案留在待補送（outbox），清單照舊列出，flush 補送。
+                    追問（沒選項的回問）不在這一片：現在只有選項或自由文字的答案。
+
+        - id: fits_any_toolset
+          purpose: 不管用哪種開票工具、畫面或 AI 助手，都能用同一套目的樹。
+          confirmed:
+            by: "maintainer"
+            on: 2026-12-23
+          realized_by:
+            - skills/purpose-work/adapters/trackers/
+            - skills/purpose-tree/adapters/views/
+            - skills/purpose-work/adapters/gates/
+            - skills/purpose-tree/references/contract.md
+            - skills/purpose-tree/scripts/contract.cjs
+          tests:
+            - skills/purpose-work/tests/adapters.test.cjs
+            - skills/purpose-work/tests/setup-adapters.test.cjs
+          status_note: >-
+            驗證：請沒看過程式的人或 agent 只憑文件加一個 tracker，核心程式改 0 檔。
+
+    - id: self_improvement
+      purpose: Purpose Tree skill 在各種專案上持續變好。
+      confirmed:
+        by: "maintainer"
+        on: 2026-11-20
+      status: planned
+      paused_reason: 需要試點資料。兩週試點結束後恢復。
+      metrics:
+        - name: proposal_acceptance_rate
+          source: 私有使用紀錄
+          healthy: 在 2 種以上專案類型都上升或持平
+        - name: real_alert_ratio
+          source: 私有使用紀錄（health_check 警報標成真或誤報）
+          healthy: 上升或持平
+        - name: rabbit_hole_incidents_per_session
+          source: 私有使用紀錄
+          healthy: 下降或持平
+      realized_by:
+        - id: observe_usage
+          purpose: 看清楚各專案實際怎麼用這個 skill，讓改進有證據可依。
+          confirmed:
+            by: "maintainer"
+            on: 2026-11-20
+          realized_by: []  # 計畫中：私有的觀察迴圈
+          status: planned
+          paused_reason: 要先有試點專案在跑。兩週試點結束後恢復。
+          status_note: >-
+            記錄提案被接受或拒絕、health_check 警報是真是假、
+            以及 rabbit-hole 事件。資料保持私有。
+
+        - id: general_improvements
+          purpose: 讓這個 skill 保持通用，不針對單一專案調校。
+          confirmed:
+            by: "maintainer"
+            on: 2026-11-20
+          realized_by: []  # 計畫中：至少 2 個專案的證據規則＋多專案 eval fixture
+          status: planned
+          paused_reason: 需要至少 2 種專案類型的觀察。第一次月度彙整後恢復。
+          status_note: >-
+            改動 skill 需要在至少 2 種不同專案類型看到同一個問題。
+            現有的 eval（全部 100 分）只當作防退步的門檻。
+
+        - id: safe_publication
+          purpose: 讓改進能進到這個公開 repo，又不洩漏私有資料。
+          confirmed:
+            by: "maintainer"
+            on: 2026-11-20
+          realized_by:
+            - scripts/privacy-scan.cjs
+            - scripts/open-pr.sh
+            - scripts/release.sh
+          tests:
+            - scripts/tests/privacy-scan.test.cjs
+            - scripts/tests/release.test.cjs
+          status_note: >-
+            2026-12-23 起直接在公開 repo 開發，所以掃描移到每次 push 和開 PR 之前，發佈時再掃一次。
+            字詞清單不在這個 repo；找不到清單就擋下。
+
+        - id: strangers_join
+          purpose: 沒聽過的人找得到、願意試，也能把改進送回來。
+          confirmed:
+            by: "maintainer"
+            on: 2026-12-23
+          realized_by:
+            - skills/purpose-tree/adapters/views/herdr/mods/purpose-tree/
+            - CONTRIBUTING.md
+            - .github/pull_request_template.md
+            - .github/workflows/tests.yml
+          metrics:
+            - name: outside_issues_and_prs
+              source: 公開 repo 裡外人開的 issue 與 PR 數
+              healthy: 門檻未訂，等有第一筆
+            - name: first_reply_time
+              source: 公開 repo 裡外人的 issue 與 PR，從開啟到第一次回覆的時間
+              healthy: 門檻未訂，等有第一筆
+          status_note: 兩個 metric 的門檻等有第一筆外人的 issue 或 PR 再訂。
+
+        - id: safe_upgrades
+          purpose: 每個人拿到的是同一版，升級不會弄壞原本能用的東西。
+          confirmed:
+            by: "maintainer"
+            on: 2026-12-23
+          realized_by:
+            - "package.json（版本號的單一來源）"
+            - scripts/sync-version.cjs
+            - scripts/release-verify.sh
+            - "skills/purpose-tree/scripts/contract.cjs（較新的檔案只警告，不拒絕）"
+            - "skills/purpose-tree/scripts/validate.cjs（較新版本的樹只警告）"
+          tests:
+            - skills/purpose-tree/tests/version.test.cjs
+          status_note: 驗證：每次發佈後，GitHub、npm、安裝三處的版本相同（scripts/release-verify.sh）。

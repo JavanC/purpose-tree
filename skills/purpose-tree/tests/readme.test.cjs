@@ -33,11 +33,11 @@ for (const [lang, file] of Object.entries(READMES)) {
     for (const m of md.matchAll(/`([a-z][\w-]*\.cjs)\b/g)) assert.ok(have.has(m[1]), `${m[1]} is in the README but not in any skills/*/scripts or skills/*/adapters`);
   });
 
-  test(`${lang}: the Skills section names the 6 blocks, the 4 entries and the purpose-sync alias`, () => {
+  test(`${lang}: the Skills section names the 6 blocks and the 4 entries, and nothing that is gone`, () => {
     const s = section(read(file), /Skills/);
     for (const b of BLOCKS) assert.match(s, new RegExp(`\`${b}\``), b);
     for (const e of ENTRIES) assert.match(s, new RegExp(`\`${e}[\` ]`), e);
-    assert.match(s, /`purpose-sync`/);
+    assert.doesNotMatch(s, /purpose-sync/);
     assert.match(s, /disable-model-invocation/);
     // Entries and blocks at a glance: the first table has one row per entry, each naming the block it calls.
     const first = s.split(/\n\n/).find((p) => p.startsWith('|')).split('\n').slice(2);
@@ -57,6 +57,14 @@ for (const [lang, file] of Object.entries(READMES)) {
     for (const w of ['purpose-reconcile', 'purpose-plant', 'purpose-work', 'purpose-decide', 'view.cjs', ...ENTRIES, 'purpose-sync:', 'npx skills update']) assert.ok(renamed.body.includes(w), `${lang} 12-21 entry mentions ${w}`);
     const old = rest.find((e) => e.tag === 'skills-2026-12-18');
     assert.ok(old && old.body.includes(OLD_PROMISE[lang]), 'the 12-18 entry is not rewritten');
+  });
+
+  // An update adds and changes skills but leaves the folder of one that is gone (skills CLI 1.12.2).
+  test(`${lang}: the 1.0.0 entry opens with the removal of purpose-sync and says how to delete the old folder`, () => {
+    assert.ok(!fs.existsSync(path.join(SKILLS, 'purpose-sync')), 'skills/purpose-sync is gone');
+    const body = (read(file).match(/^### v1\.0\.0\n([\s\S]*?)(?=^### )/m) || [])[1] || '';
+    const first = body.trim().split('\n')[0];
+    for (const w of ['BREAKING', '`purpose-sync`', '`purpose-reconcile`', 'npx skills remove purpose-sync -g']) assert.ok(first.includes(w), `${lang}: ${w}`);
   });
 }
 
@@ -85,12 +93,14 @@ for (const [lang, file] of Object.entries(READMES)) {
     assert.ok(view.every((l) => l.split('|').length === 4), 'two columns');
     assert.match(view[0], /^\|[^|]*view\.cjs[^|]*\|[^|]*herdr[^|]*\|$/, 'CLI on the left, herdr on the right');
     assert.ok(view.some((l) => /^\|\s*!\[[^\]]+\]\([^)]+\.png\)\s*\|/.test(l)), 'the CLI picture is in the left column');
-    assert.ok(view.some((l) => /\|\s*!\[[^\]]+\]\([^)]*purpose-tree-herdr-[\w-]+\.png\)\s*\|$/.test(l)), 'the herdr picture is in the right column');
+    assert.ok(view.some((l) => /\|\s*!\[[^\]]+\]\([^)]*(?:herdr\/preview|purpose-tree-herdr-[\w-]+)\.png\)\s*\|$/.test(l)), 'the herdr picture is in the right column');
     // Purposes and implementations: /pt-grow, then one table row per tracker, each linking to its README.
     const tasks = section(md, FRONT[lang].tasks);
     assert.ok(tasks.includes('/pt-grow'), 'the section names /pt-grow');
     const trackers = rows(tasks).slice(1).map((l) => (l.split('|')[1].trim().match(/^\[([^\]]+)\]\(/) || [])[1]);
-    assert.deepStrictEqual(trackers, [LOCAL_FILE[lang], 'Linear', 'Asana'], 'one row per tracker, its name a link');
+    assert.deepStrictEqual(trackers.slice(0, 3), [LOCAL_FILE[lang], 'Linear', 'Asana']);
+    assert.ok(trackers.every(Boolean), 'the name of each is a link');
+    assert.strictEqual(trackers.length, adapterDirs().filter((d) => d.startsWith(TRACKERS)).length, 'one row per tracker');
     const links = [...md.matchAll(/\]\(((?!https?:|#)[^)\s]+)\)/g)].map((m) => m[1]);
     assert.ok(links.length >= 3, 'control: local links are found');
     for (const l of links) assert.ok(fs.existsSync(path.join(ROOT, path.dirname(file), l)), `${lang}: ${l} does not exist`);
@@ -127,7 +137,7 @@ const adapterDirs = () => [
 ].filter((d) => fs.statSync(path.join(ROOT, d)).isDirectory());
 test('every view and task source has a README whose local links resolve; herdr is not "planned"', () => {
   const dirs = adapterDirs();
-  assert.strictEqual(dirs.length, 5, `control: cli, herdr, local, linear, asana: ${dirs.join(', ')}`);
+  for (const kind of [VIEWS, TRACKERS]) assert.ok(dirs.filter((d) => d.startsWith(`${kind}/`)).length > 1, `control: the folders in ${kind} are found`);
   for (const d of dirs) {
     const f = `${d}/README.md`;
     assert.ok(fs.existsSync(path.join(ROOT, f)), `${f} exists`);
@@ -239,7 +249,7 @@ for (const [lang, file] of Object.entries(READMES)) {
     const badges = md.split('\n').filter((l) => l.includes('img.shields.io'));
     assert.strictEqual(badges.length, 1, 'one line');
     assert.strictEqual((badges[0].match(/\[!\[/g) || []).length, 3, 'License, Node.js, agentskills.io');
-    const changelog = md.indexOf('\n### skills-');
+    const changelog = md.search(/\n### (v\d|skills-)/);
     assert.ok(changelog > 0 && md.slice(changelog).includes('Homunculus'), 'control: the changelog names it');
     assert.ok(!md.slice(0, changelog).includes('Homunculus'), 'not before the changelog');
   });

@@ -1,0 +1,6 @@
+{
+  "//": "herdr mods are ES modules; this tells node --test the same. install.cjs knows a copy of this panel by the name.",
+  "name": "purpose-tree-herdr-panel",
+  "type": "module",
+  "private": true
+}

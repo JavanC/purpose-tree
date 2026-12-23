@@ -53,7 +53,7 @@ AI agent 幫你做了很多事，也帶來新的麻煩：
 
 開發任何功能之前，先想它服務哪個目的。`/pt-grow` 會把你的想法對到樹上的一個目的，再把任務綁上去；對不到的，先寫成草稿目的等你確認。沒綁目的的任務會單獨列出來，就像上圖的 `T-30`。
 
-任務可以留在你原本用的工具裡，目前支援三種：
+任務可以留在你原本用的工具裡，目前支援：
 
 | 任務放在 | 目的記在哪 |
 |---|---|
@@ -61,7 +61,7 @@ AI agent 幫你做了很多事，也帶來新的麻煩：
 | [Linear](../../skills/purpose-work/adapters/trackers/linear/README.md) | 任務貼一個 label，名稱就是目的的 id。 |
 | [Asana](../../skills/purpose-work/adapters/trackers/asana/README.md) | 任務的單選 custom field，選項就是目的的 id。 |
 
-每一種的設定方式寫在各自的 README。要接別的工具，加一個資料夾，輸出同一份 `tasks.json` 就行，格式寫在[契約](../../skills/purpose-tree/references/contract.md)。
+`/pt-plant` 會幫你設定：你同意後，agent 會建好標籤或欄位，樹改了也由它同步。想自己動手，步驟在各自的 README。要接別的工具，加一個資料夾，輸出同一份 `tasks.json` 就行，格式寫在[契約](../../skills/purpose-tree/references/contract.md)。
 
 ---
 
@@ -69,14 +69,21 @@ AI agent 幫你做了很多事，也帶來新的麻煩：
 
 ### 安裝
 
-```bash
-npx skills add JavanC/purpose-tree          # 這個專案
-npx skills add JavanC/purpose-tree -g       # 所有專案
-```
+1. 安裝 skill：
+
+   ```bash
+   npx skills add JavanC/purpose-tree          # 這個專案
+   npx skills add JavanC/purpose-tree -g       # 所有專案
+   ```
+
+2. 在專案的 git repo 裡打開 agent，打 `/pt-plant`。它從你的程式碼擬一棵樹，由你確認。
+3. 回答最多三題：任務放哪裡、要不要擋下沒寫目的的新任務、要不要裝 [Herdr](https://herdr.dev)（和 agent 一起工作的 app）裡的面板。Linear 和 Asana 需要環境變數裡有可寫入的 API key，沒有的話它會告訴你設在哪裡。
+
+動手前會先列出每一項改動給你看，做完逐項檢查。之後隨時可以再打一次 `/pt-plant` 補設定，不會動到樹。
 
 ### 使用
 
-1. **第一次**：打 `/pt-plant`，替專案種第一棵目的樹。
+1. **第一次**：打 `/pt-plant`，種樹並完成設定。
 2. **每次動手前**：打 `/pt-grow <想法>`，把這件事對到一個目的，再把任務綁上去。
 3. **程式碼改完**：打 `/pt-tend`，讓樹上的實作跟上程式碼。
 4. **想整理整棵樹時**：打 `/pt-prune`。
@@ -85,11 +92,14 @@ npx skills add JavanC/purpose-tree -g       # 所有專案
 
 ### 更新
 
-每次發佈就是這個 repo `main` 上的一個 commit，加上 `skills-YYYY-MM-DD` tag。skills CLI 不會通知你，記得偶爾更新：
+每次發佈有一個版本號，例如 `v1.0.0`，GitHub、npm 和每個 skill 都用同一個。skills CLI 不會通知你，記得偶爾更新：
 
 ```bash
-npx skills update -g      # 全域安裝；專案內安裝用 -p
+npx skills update -g                                       # 全域安裝；專案內安裝用 -p
+grep version: ~/.claude/skills/purpose-tree/SKILL.md       # 你裝的版本；專案內安裝看 .claude/skills/…
 ```
+
+更新後在專案裡再打一次 `/pt-plant`，面板、gate 和背景工作會一起更新。skill 在專案安裝和全域安裝之間換過位置時也一樣。
 
 想在出新版時收到通知：在 GitHub 對這個 repo 設 **Watch → Custom → Releases**，每則 Release 都會寫改了什麼。
 
@@ -111,13 +121,11 @@ npx skills update -g      # 全域安裝；專案內安裝用 -p
 積木共 6 個：
 
 - **`purpose-tree`**：方法本身，規定目的樹怎麼寫，附 validator 和 `view.cjs`。其他積木都建立在它上面。
-- **`purpose-plant`**：替還沒有目的樹的專案種第一棵樹。空專案先問根目的；既有專案從程式碼擬一棵草稿樹，等你確認。樹壞到解析不了時，也用它重建。
+- **`purpose-plant`**：替還沒有目的樹的專案種第一棵樹。空專案先問根目的；既有專案從程式碼擬一棵草稿樹，等你確認。接著照你的選擇設定任務工具、開票檢查和面板。樹壞到解析不了時，也用它重建。
 - **`purpose-work`**：動手前把想法對到目的，寫下它為了什麼、靠什麼觸發、怎麼驗證，做 pre-mortem，再把任務綁上去。工作紀錄存在 `purpose-tree.work.yaml`。
 - **`purpose-decide`**：工作卡在要你決定時，出一張決策卡：要決定什麼、每個選項的代價各一行。答案記進 `purpose-tree.decisions.yaml`。
 - **`purpose-reconcile`**：收尾時看這次改了哪些程式碼，提議更新目的的實作，也標出沒服務任何目的的改動。沒事要問就不出聲，只印一行摘要；沒有人可問的 agent 會把問題交給派工的人。
 - **`purpose-review`**：審整棵樹，找出缺口、已經不存在的路徑、太久沒更新的節點、沒過的 health check、更好的做法，以及該拆、該併、該長出子目的的節點。結果是一份由上往下、最多 10 項的清單。草稿轉正，以及新增、修改、刪除目的，也都在這裡做。
-
-`purpose-sync` 是 `purpose-reconcile` 的舊名，這一版還留著當別名，下一版移除。
 
 任何一層的目的，都要你確認才會改；AI 只提議實作。你回答過的 review 建議會記在節點的 `reviewed`，同一個建議不會再問第二次。
 
@@ -125,14 +133,35 @@ npx skills update -g      # 全域安裝；專案內安裝用 -p
 
 ## 最新更新
 
+### v1.0.0
+
+- **BREAKING — 移除 `purpose-sync`。** 它是 `purpose-reconcile` 的舊名。更新時要做三件事：(1) 你自己用名字呼叫 `purpose-sync` 的地方（收尾 skill、hook）改叫 `purpose-reconcile`；(2) 用路徑執行 `purpose-sync/scripts/changes.cjs` 或 `pending.cjs` 的地方，改成 `purpose-reconcile/scripts/` 裡的同名檔案；(3) `npx skills update` 不會刪掉舊資料夾，要自己跑 `npx skills remove purpose-sync -g`（裝在專案裡的不加 `-g`）。摘要行照舊以 `purpose-sync:` 開頭，靠它統計的腳本不受影響
+- **開票檢查：工具用 id 指定 Linear 專案的人要動手。** 沒設 `linear.project_id` 時，gate 現在會擋下所有用 id 指定專案的 Linear 新任務，因為它分不出那是哪個專案；以前會放行。跑 `/pt-plant`，或自己設 `linear.project_id`。有些 Linear server 送的 `projectId` 和 `labelIds`，gate 也認得了
+- **`/pt-plant` 接著把其他東西設好** — 你確認樹之後，它問最多三題（任務放哪裡、要不要擋下沒寫目的的任務、要不要面板），列出每一項改動，你同意才動手：Linear 標籤或 Asana 欄位、`purpose-tree.tracker.json`、`.claude/settings.json` 裡的 hook、herdr 面板，以及定期更新面板資料的背景工作。做完逐項檢查，告訴你哪些設好了、哪些沒設、哪些要你自己做。專案已經有樹時只做設定，已經設好的不會再動
+- **標籤交給 agent 管** — Asana 的目的欄位和選項現在也由它建立，而且只建在那個專案；Asana 拒絕時才需要你手動，它會說明原因。目的新增、改名或刪除時，它先列出受影響的任務給你看，再同步 Linear 標籤或 Asana 選項。還有任務在用的標籤不會刪；Linear 裡帶著別的專案名稱的標籤（例如 `find·blog`）也不會動
+- **版本號** — 發佈從日期改成版本號（`v1.0.0`），GitHub、npm 和每個 skill 用同一個號碼。你裝的是哪一版，寫在每個 `SKILL.md` 的 `metadata` 底下。號碼從舊 Homunculus CLI 的最後一版（v0.12.1）之後開始
+- **herdr 面板：檔案搬家** — 從 `adapters/views/herdr/` 搬到 `adapters/views/herdr/mods/purpose-tree/`，也就是 Herdr Gallery 要求的資料夾形狀。已經裝好的面板照常能用。要換成這一版的面板，在它設定過的專案再跑一次 `/pt-plant`；當初手動裝的，再跑一次同樣的指令：`node <purpose-tree skill>/adapters/views/herdr/install.cjs`（有加 `--lang` 的照加）。`install.cjs`、`setup.cjs`、`refresh.cjs` 位置不變，所以更新資料的背景工作不用改。只有你自己寫的、會複製 `main.js` 等面板檔案的腳本，才要改成新路徑
+- **herdr 面板：還沒有專案時會說下一步** — 怎麼安裝 skills，以及執行 `/pt-plant`
+- **herdr 面板** — 點紅色專案現在會走到最下面那一區屬於它的卡，專案已經展開時也一樣；每多點一次換下一張。任務已經完成的卡改列在那一區、掛在專案名下，不再掛在完成的任務上
+- **herdr 面板：任務前面有卡號** — 別的 mod 的卡在等某個任務時，卡號會寫在任務名稱前面（`D-7 CB-14 …`），不用逐個點開任務找卡。卡片標題把任務編號寫在括號裡時，不再留下空括號
+- **purpose-review** — 節點沒有健康檢查時，`--run-checks` 不再清掉它的待驗標記，因為什麼都沒驗到。標記會留到你回答（`--record` 的 `settled`），或節點有了檢查
+- **herdr 面板：任務名稱變紅，一定是在等你決定** — 逾期的任務以前名稱也會變紅，現在只有日期是紅的
+- **腳本輸出改成英文** — `decide.cjs` 以前對所有人都印中文。現在腳本一律印英文，由你的 agent 用你的語言轉述
+- **接上你自己的任務工具** — 一個 tracker 現在就是一個資料夾：它自己宣告哪些工具會開票（`createTools`），gate、hook 和 `/pt-plant` 都從那裡讀。做法見[契約](../../skills/purpose-tree/references/contract.md)的「Adding an adapter」。呼叫的是別家 tracker 的工具時，gate 不再檢查你的設定
+- **顯示你自己的 CI 或監控結果** — `view.cjs --checks` 讀的檔案格式寫進[契約](../../skills/purpose-tree/references/contract.md)了（「The check results」），任何程式都可以產生這個檔
+- **貢獻說明** — [CONTRIBUTING.md](../../CONTRIBUTING.md) 寫了新增 tracker、view 或 gate 要動哪些檔、怎麼跑測試，以及 PR 送出後會怎麼處理。PR 會跑同一套測試
+- **新格式的檔案不會弄壞舊版 skill** — 遇到不認得的任務狀態，顯示成 idle 並警告，不再拒絕整份任務清單。樹的 `version` 是比較新的 `"3.x"` 時，不認得的欄位只是警告；`"3.0"` 照舊是錯誤。`x-` 開頭的欄位（`x-owner`）歸你用：一律允許，也不會被改動。任務快照、檢查結果和 view json 現在都帶 `schema_version`；遇到較新版本的檔案照樣讀，並提醒你更新。herdr 面板會把這些警告顯示在樹的上方
+- **開票檢查：Linear 子任務也要有目的。** Linear 會把子任務放進父任務的專案，所以只寫父任務、沒寫專案的新任務以前會繞過 gate。現在它要有目的標籤；如果屬於別的專案，就在呼叫裡寫出專案名稱
+- **`/pt-plant` 把草稿和問題分開列** — 「全部接受」只接受草稿，不算回答問題；沒回答的問題會留到之後
+- **purpose-reconcile 沒漏掉東西時也會說** — 換掉實作之後，用一行告訴你舊實作做的每件事都還有指標在量
+- **BREAKING — `view.cjs --tasks` 只讀任務快照。** 沒寫進文件的舊格式（`schema: 1`，帶 `needs_<名字>` 欄位）移除了，請改寫[快照](../../skills/purpose-tree/references/contract.md)
+
 ### skills-2026-12-22
 
 - **開票檢查：用 Linear 的人要動手。** 新版 Linear MCP 開票的工具叫 `CreateIssue`，舊的 gate 不會檢查它。更新後，在 hook 設定的 `matcher` 加上 `CreateIssue`（見 [gate README](../../skills/purpose-work/adapters/gates/claude-code/README.md)）；沒加的話 hook 不會跑。這些 server 用 id 指定專案和標籤，所以要把 id 列進新的 `linear.aliases` 和 `linear.labels`
 - **開票檢查：多個專案** — agent 在同一個資料夾替好幾個專案開票時，把專案列在一個檔，hook 加上 `--config <檔案>`（[做法](../../skills/purpose-work/adapters/gates/claude-code/README.md)的「Several projects from one place」）。只有一個專案的不用改
 - **Linear tracker** — `linear.milestones` 讓目的樹只收某幾個 milestone 的票，snapshot 和 gate 都照這個設定。結尾帶 Linear 短 id 的專案 URL 也認得了
 - **herdr 面板** — 沒掛到目的的卡合成一區放在最下面，標出屬於哪個專案。點紅色分頁會選到那一頁第一張等你的卡，並捲到它的位置。分頁變紅時，一定有紅色的專案，或最下面那一區有卡。`projects.json` 可以寫 `aliases`（卡片對專案的其他叫法）和 `tab_names`（兩個分頁的名稱）
-- **已知問題**（之後的版本修）— `review.cjs --run-checks` 收集事實時，就把沒有健康檢查的節點的待驗標記清掉，不等你回答；工具用設定裡沒列的 id 指定專案時，gate 會放行新的 Linear 任務
-
 ### skills-2026-12-21
 
 - **BREAKING — skill 名稱改了。** 12-18 那版說名稱不變，這版改了：`purpose-sync` 改名 `purpose-reconcile`，建第一棵樹從 `purpose-review` 搬到新的 `purpose-plant`。`purpose-sync` 這一版還留著，當成呼叫 `purpose-reconcile` 的別名，下一版移除。摘要行照舊以 `purpose-sync:` 開頭，靠它統計的腳本不受影響
@@ -144,8 +173,6 @@ npx skills update -g      # 全域安裝；專案內安裝用 -p
 - **herdr 面板**（新）— `adapters/views/herdr/` 在 Herdr app 裡顯示目的樹、今天的任務和決策卡，資料來自 `view.cjs --json`。有英文和繁體中文；`install.cjs --demo en|zh-TW` 連同 8 個範例專案一起裝好。面板本身只顯示、不送出任何東西；其他 mod 可以透過 shared key `purpose-tree.cards` 和 `purpose-tree.requests` 加上自己的決策卡並處理按鈕（見 herdr README「Cards from other mods」）
 - **purpose-reconcile** — `replaced.cjs`：換掉一個實作時，舊實作的每條職責都要對到新實作的一個 metric，對不到的列為 `lost_measurement`；`done.cjs` 找出已完成任務的 commit，當成 `realized_by` 的證據
 - **purpose-review** — 檢查 purpose-work 標成待驗的節點，`--run-checks` 跑過後清掉；`--node <id>` 只審一個節點；`delete` 成為可記錄的類別；輸出帶 `generated_at`
-- **已知問題**（之後的版本修）— `review.cjs --run-checks` 收集事實時，就把沒有健康檢查的節點的待驗標記清掉，不等你回答；工具用帶 id 後綴的 URL 或 UUID 指定專案、又沒設 `project_id` 時，Claude Code gate 會放行新的 Linear 任務
-
 ### skills-2026-12-18
 
 - **改名為 Purpose Tree（目的樹）🌳** — 專案原名 Homunculus。skill 名稱不變：`purpose-tree`、`purpose-sync`、`purpose-review`。安裝用 `npx skills add JavanC/purpose-tree`，舊的 `JavanC/Homunculus` 網址會轉址。npm 套件名為 `purpose-tree`。舊 CLI（`bin/`、`core/`、`commands/`、`templates/`、各 agent 專用 skill）已移出這個 repo，仍在 npm 的 `homunculus-code` 與 `legacy-cli-final` tag

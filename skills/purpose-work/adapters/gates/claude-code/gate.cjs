@@ -19,20 +19,15 @@ const { locate } = require(path.join(lib, 'locate.cjs'));
 const { parseYaml } = require(path.join(lib, 'validate.cjs'));
 const { collectNodes, findTree } = require(path.join(lib, 'tree.cjs'));
 const trackers = path.join(__dirname, '..', '..', 'trackers');
-const { loadConfig, labelNode, CONFIG_FILE } = require(path.join(trackers, 'common.cjs'));
+const { KINDS, loadTracker, loads, isCreateTool, loadConfig, labelNode, ConfigError, CONFIG_FILE } = require(path.join(trackers, 'common.cjs'));
 
-// The task-creating tools of Linear and Asana MCP servers. Every other tool passes untouched.
-const CREATE = /^mcp__.+__(save_issue|create_issue|CreateIssue|create_tasks|create_task)$/;
-const PREFIX = `${CONFIG_FILE}: `; // how a tracker starts the message of a config error
-const reason = (e) => (e.message.startsWith(PREFIX) ? e.message.slice(PREFIX.length) : e.message);
 const broken = (what, why, off) => `purpose-tree gate: ${what}: ${why}. Fix it, or remove ${off} to turn the gate off.`;
 
 // The tasks the call creates in the config's project ([] = none). Throws when the config is incomplete.
+// The tool comes first: a call to a tool this tracker does not declare is none of its business, whatever the config says.
 function createsIn(config, payload) {
-  const file = /^[a-z]+$/.test(config.tracker) && path.join(trackers, config.tracker, 'tracker.cjs');
-  if (!file || !fs.existsSync(file)) throw new Error(`${PREFIX}unknown tracker "${config.tracker}"`);
-  const { createCall } = require(file);
-  if (typeof createCall !== 'function') return []; // a tracker with nothing to create through (local)
+  const { createCall } = loadTracker(config.tracker);
+  if (!isCreateTool(payload.tool_name, config.tracker)) return [];
   return createCall(payload.tool_name, payload.tool_input, config) || [];
 }
 
@@ -53,10 +48,10 @@ function check(creates, file, ids) {
 }
 
 // The repo the agent works in. taken = the call's tasks the shared config already decided.
-// found = this repo's config had something to say about the call.
+// found = this repo's config had something to say about the call; tasks = the ones it checked.
 function decideRepo(payload, taken) {
-  const none = { found: false, msg: null };
-  const bad = (what, why) => ({ found: true, msg: broken(what, why, CONFIG_FILE) });
+  const none = { found: false, msg: null, tasks: [] };
+  const bad = (what, why) => ({ found: true, msg: broken(what, why, CONFIG_FILE), tasks: [] });
   const loc = locate(typeof payload.cwd === 'string' && payload.cwd ? payload.cwd : process.cwd());
   if (loc.code === 2) return none;
   let config;
@@ -65,11 +60,11 @@ function decideRepo(payload, taken) {
   if (loc.code === 4) return bad(path.basename(loc.file), loc.error);
   let creates;
   try { creates = createsIn(config, payload).filter((c) => !taken.has(c.task)); } catch (e) {
-    if (!e.message.startsWith(PREFIX)) throw e;
-    return bad(CONFIG_FILE, reason(e));
+    if (!(e instanceof ConfigError)) throw e;
+    return bad(CONFIG_FILE, e.message);
   }
   if (!creates.length) return none;
-  return { found: true, msg: check(creates, loc.file, nodeIds(loc.file)) };
+  return { found: true, msg: check(creates, loc.file, nodeIds(loc.file)), tasks: creates.map((c) => c.task) };
 }
 
 function treeOf(entry, configFile) {
@@ -82,7 +77,8 @@ function treeOf(entry, configFile) {
   return path.join(at, name);
 }
 
-// The first entry that matches a task decides it; the repo's own config decides the rest.
+// The first entry that matches a task decides it; the repo's own config decides the rest. A task the tracker is
+// `unsure` about may be in any entry's project: a purpose of one of them is enough, and it is refused once.
 function decideShared(payload, configFile) {
   let projects;
   try {
@@ -94,41 +90,55 @@ function decideShared(payload, configFile) {
   const taken = new Set();
   const msgs = [];
   const unreadable = []; // entries that cannot say whether the call is for their project
+  const refused = new Map(); // unsure task → what the first entry that did not accept it says
   for (const [i, entry] of projects.entries()) {
     let creates;
     try {
       if (!entry || typeof entry !== 'object') throw new Error('not an object');
       creates = createsIn(entry, payload).filter((c) => !taken.has(c.task));
     } catch (e) {
-      unreadable.push(broken(`${configFile}, projects[${i}]`, reason(e), 'that entry'));
+      unreadable.push(broken(`${configFile}, projects[${i}]`, e.message,'that entry'));
       continue;
     }
     if (!creates.length) continue;
-    for (const c of creates) taken.add(c.task);
+    const sure = creates.filter((c) => !c.unsure);
+    for (const c of sure) taken.add(c.task);
     let file;
     let ids;
     try {
       file = treeOf(entry, configFile);
       try { ids = nodeIds(file); } catch (e) { throw new Error(`${file}: ${e.message}`); }
     } catch (e) {
-      msgs.push(broken(`${creates[0].where} in ${configFile}`, e.message, 'that entry'));
+      (sure.length ? msgs : unreadable).push(broken(`${creates[0].where} in ${configFile}`, e.message, 'that entry'));
       continue;
     }
-    msgs.push(check(creates, file, ids));
+    msgs.push(check(sure, file, ids));
+    for (const c of creates.filter((x) => x.unsure)) {
+      const no = check([c], file, ids);
+      if (!no) taken.add(c.task);
+      else if (!refused.has(c.task)) refused.set(c.task, no);
+    }
   }
-  const { tasks } = payload.tool_input || {}; // one Asana call can create several tasks
-  if (taken.size < (Array.isArray(tasks) ? tasks.length : 1)) {
-    const own = decideRepo(payload, taken);
-    msgs.push(own.msg);
-    // Nobody decided the rest: it may be for the project an unreadable entry was meant to name.
-    if (!own.found) msgs.push(...unreadable);
-  }
+  // One call can create several tasks. Only its tracker knows how many, so the repo's own config is always asked
+  // for the ones not taken; `rest` is whether some are left as far as can be seen from here.
+  const { tasks } = payload.tool_input || {};
+  const open = [...refused].filter(([task]) => !taken.has(task));
+  const rest = open.length > 0 || taken.size < (Array.isArray(tasks) ? tasks.length : 1);
+  const own = decideRepo(payload, taken);
+  if (rest || own.tasks.length) msgs.push(own.msg);
+  // The repo's own config says it is broken: that is the first thing to fix, and one refusal is enough.
+  const ownBroken = own.found && !own.tasks.length;
+  if (!ownBroken) for (const [task, no] of open) if (!own.tasks.includes(task)) msgs.push(no);
+  // Nobody decided the rest: it may be for the project an unreadable entry was meant to name.
+  if (rest && !own.found) msgs.push(...unreadable);
   return msgs.filter(Boolean).join('\n') || null;
 }
 
 function decide(payload, { shared = false, config } = {}) {
   if (!payload || typeof payload !== 'object' || typeof payload.tool_name !== 'string') return null;
-  if (!CREATE.test(payload.tool_name)) return null;
+  // A tracker that does not load cannot say which tools are its own: go on, and a project that uses it is told.
+  const unsure = payload.tool_name.startsWith('mcp__') && !KINDS.every(loads);
+  if (!unsure && !KINDS.some((k) => isCreateTool(payload.tool_name, k))) return null;
   return shared ? decideShared(payload, config) : decideRepo(payload, new Set()).msg;
 }
 

@@ -1,5 +1,5 @@
 // 資料層：把 view.cjs --json（每個專案一個檔）轉成面板畫的形狀。面板其餘部分（main.js、logic.js…）沿用原本的私人面板。
-// 對應：樹 → doc（同 logic.js parseDoc 的形狀）；task state → active 轉圈（today 的 working）、waiting 紅字（票的 needsDecision）；
+// 對應：樹 → doc（docFromView）；task state → active 轉圈（today 的 working）、waiting 紅字（票的 needsDecision）；
 // decisions[] → 原本 board 的決策卡。面板不寫入：按選項或「其他…」只顯示 decide.cjs answer 指令（answerHint）。
 
 import { W } from "./words.js";
@@ -32,7 +32,19 @@ function ticket(t, node) {
 // Someone is on it now: the task says so, else its state does
 const isWorking = (t) => str(t.state) !== "done" && (typeof t.working === "boolean" ? t.working : str(t.state) === "active");
 
-// view json → { doc } | { err }（doc 的形狀同 logic.js parseDoc；own／subtree 由 scopeDoc 重算）
+const SCHEMA_VERSION = 1; // 跟 contract.cjs 同一個數字（測試比對）
+const MAX_IDS = 5;
+// 樹上方要說的話：檔案（或它的來源檔）比面板新、有不認得的狀態
+function notesOf(j) {
+  const src = j.sources.tasks ?? {};
+  const newer = [j, src, j.sources.checks].some((x) => x?.schema_version > SCHEMA_VERSION);
+  const byState = new Map();
+  for (const t of list(src.unknown_states)) byState.set(str(t.state), [...(byState.get(str(t.state)) ?? []), String(t.id)]);
+  return [...(newer ? [W.newerFile] : []),
+    ...[...byState].map(([state, ids]) => W.unknownState(state, ids.slice(0, MAX_IDS), Math.max(0, ids.length - MAX_IDS)))];
+}
+
+// view json → { doc } | { err }（own／subtree 由 logic.js scopeDoc 算）
 export function docFromView(text, slug = "") {
   const r = read(text);
   if (r.err) return r;
@@ -59,13 +71,13 @@ export function docFromView(text, slug = "") {
   const mismatch = list(r.j.mismatch).map((t) => ({ ...ticket(t, str(t.node)), line: str(t.line) }));
   return {
     doc: {
-      project: slug, source: VIEW_SRC, updated: str(r.j.generated_at), nodes, root: roots[0].id,
+      project: slug, source: VIEW_SRC, updated: str(r.j.generated_at), nodes, root: roots[0].id, notes: notesOf(r.j),
       review: { unlabeled: ub(false), unknown_node: ub(true), new_purpose: drafts, mismatch },
     },
   };
 }
 
-// 所有專案的 task → 原本 today.json 解析後的形狀（parseToday 的 { items }）：轉圈＝active，等人處理＝waiting
+// 所有專案的 task → 一張表 { items }（面板註解說的「today」）：轉圈＝active，等人處理＝waiting
 export function todayFromViews(texts) {
   const items = [];
   for (const [slug, text] of Object.entries(texts ?? {})) {

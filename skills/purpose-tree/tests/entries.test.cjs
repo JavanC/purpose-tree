@@ -1,6 +1,6 @@
 'use strict';
 // Run: node --test skills/purpose-tree/tests/entries.test.cjs
-// The 4 entries (D133): thin skills only a human can call, each handing over to its building block.
+// The 4 entries: thin skills only a human can call, each handing over to its building block.
 const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('fs');

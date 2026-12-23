@@ -89,11 +89,11 @@ test('card: ids count up', () => {
   assert.deepStrictEqual(r.read().map((d) => d.id), ['D-1', 'D-2']);
 });
 
-test('card: no tree → exit 2, one line "先 /pt-plant", nothing written', () => {
+test('card: no tree → exit 2, one line that names /pt-plant, nothing written', () => {
   const r = repo({ tree: null });
   const res = r.run(['card'], CARD);
   assert.strictEqual(res.code, 2);
-  assert.match(res.err + res.out, /先 \/pt-plant/);
+  assert.match(res.err + res.out, /^[^\n]*\/pt-plant[^\n]*\n$/);
   assert.strictEqual(fs.existsSync(r.file), false);
 });
 
@@ -194,7 +194,7 @@ test('write-back fails → answer parked in the outbox, list still shows the car
   assert.strictEqual(r.read()[0].answer, undefined, 'the source has no answer yet');
   const list = r.run(['list']).out;
   assert.match(list, /D-1/);
-  assert.match(list, /待補送/);
+  assert.match(list, /answer waiting in the outbox/);
   // still unwritable: flush keeps it
   assert.strictEqual(r.run(['flush']).code, 3);
   assert.strictEqual(fs.readFileSync(r.outbox, 'utf8').trim().split('\n').length, 1);
@@ -217,9 +217,9 @@ test('flush: a parked answer for a card that is gone stays parked and exits 1; e
 
 test('list: nothing open → says so (positive control: it does list when something is open)', () => {
   const r = repo();
-  assert.match(r.run(['list']).out, /沒有待決/);
+  assert.match(r.run(['list']).out, /No open decisions/);
   r.run(['card'], CARD);
-  assert.doesNotMatch(r.run(['list']).out, /沒有待決/);
+  assert.doesNotMatch(r.run(['list']).out, /No open decisions/);
 });
 
 test('docs: purpose-decide loads purpose-tree first and handles nobody-to-ask; purpose-work hands over', () => {
@@ -227,7 +227,7 @@ test('docs: purpose-decide loads purpose-tree first and handles nobody-to-ask; p
   assert.match(md, /^---\nname: purpose-decide\n/);
   assert.match(md, /purpose-tree\/SKILL\.md/);
   assert.match(md, /DECISION/);
-  assert.match(md, /先 \/pt-plant/);
+  assert.match(md, /exit 2: .*`\/pt-plant`/);
   assert.match(fs.readFileSync(path.join(SK, 'purpose-work', 'SKILL.md'), 'utf8'), /purpose-decide/);
 });
 

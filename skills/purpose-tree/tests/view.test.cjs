@@ -207,6 +207,23 @@ test('purpose_health_visible: a command check missing from the checks file is no
   assert.strictEqual(node(repo({ tree: HEALTH_TREE }).view(), 'n_ok').health, 'not_run');
 });
 
+// A CI or a monitor writes this file from the contract alone: its example and its list of words are what the view reads.
+test('contract: "The check results" example shows in the view, and its status words are the ones the view knows', () => {
+  const md = fs.readFileSync(path.join(__dirname, '..', 'references', 'contract.md'), 'utf8');
+  const s = md.split(/^## /m).find((x) => x.startsWith('The check results\n'));
+  const doc = JSON.parse(s.match(/```json\n([\s\S]*?)```/)[1]);
+  const words = [...s.split('| `status` | Meaning |')[1].matchAll(/^\| `(\w+)` \|/gm)].map((m) => m[1]);
+  const ids = doc.health_checks.map((c) => c.id);
+  assert.ok(ids.length >= 2 && words.length === 5, `control: ${ids} ${words}`);
+  const tree = (list) => `version: "3.0"\nroot:\n  id: root\n  purpose: r.\n  realized_by:\n${list.map((id) => `    - id: ${id}\n      purpose: p.\n      health_check:\n        command: "true"\n`).join('')}`;
+  const v = repo({ tree: tree(ids), checks: doc }).view({ now: new Date(doc.generated_at) });
+  assert.strictEqual(v.sources.checks.state, 'ok');
+  for (const c of doc.health_checks) assert.strictEqual(node(v, c.id).health, c.status);
+  const all = repo({ tree: tree([...words, 'odd']), checks: { ...doc, health_checks: [...words, 'odd'].map((w) => ({ id: w, status: w })) } }).view();
+  for (const w of words) assert.strictEqual(node(all, w).health, w);
+  assert.strictEqual(node(all, 'odd').health, 'not_run');
+});
+
 // ---- stale_data_flagged --------------------------------------------------------------------
 test('stale_data_flagged: an old tasks file flags work state and counts; an old checks file flags results', () => {
   const r = repo({ tree: HEALTH_TREE,
@@ -240,8 +257,39 @@ test('stale_data_flagged: a broken tasks file and a broken checks file are flagg
 
 test('stale_data_flagged: a tasks file without an updated time counts as stale; a bad task makes it broken', () => {
   assert.strictEqual(repo({ tasks: { tasks: [] } }).view().sources.tasks.state, 'stale');
-  assert.strictEqual(repo({ tasks: fresh([{ id: 'T-1', node: 'retry_ok', state: 'running' }]) }).view().sources.tasks.state, 'broken');
+  assert.strictEqual(repo({ tasks: fresh([{ id: 'T-1', node: 'retry_ok' }]) }).view().sources.tasks.state, 'broken');
   assert.strictEqual(repo({ tasks: fresh([{ id: 'T-1', node: 'retry_ok', state: 'idle', url: 'file:///etc/passwd' }]) }).view().sources.tasks.state, 'broken');
+});
+
+test('a task state this skill does not know is shown as idle with a warning; the other tasks are not lost', () => {
+  const r = repo({ tasks: fresh([{ id: 'T-1', node: 'retry_ok', state: 'blocked' }, { id: 'T-2', node: 'retry_ok', state: 'active' }]) });
+  const v = r.view({ all: true });
+  assert.deepStrictEqual(node(v, 'retry_ok').tasks.map((t) => [t.id, t.state]), [['T-1', 'idle'], ['T-2', 'active']]);
+  assert.strictEqual(v.sources.tasks.state, 'ok');
+  assert.strictEqual(v.sources.tasks.warnings.length, 1);
+  assert.match(render(r.view()), /^warning: task T-1: .*"blocked".*idle/m, 'also when the idle task itself is hidden');
+  assert.strictEqual(repo({ tasks: MIXED }).view().sources.tasks.warnings, undefined);
+});
+
+test('schema_version: the view writes it; a checks file of a later version is read, with a warning; one that is no version is broken', () => {
+  const v = (n) => repo({ tree: HEALTH_TREE, checks: { ...CHECKS, schema_version: n } }).view();
+  assert.strictEqual(v(1).schema_version, 1);
+  assert.strictEqual(v(1).sources.checks.warnings, undefined);
+  const later = v(2);
+  assert.strictEqual(node(later, 'n_ok').health, 'ok');
+  assert.match(render(later), /^warning: checks: schema_version 2 .*update the skills/m);
+  assert.strictEqual(v('x').sources.checks.state, 'broken');
+});
+
+test('stale_data_flagged: a file is stale as soon as it is older than the limit, not a whole day or minute later', () => {
+  const at = (ms) => new Date(NOW.getTime() - ms).toISOString();
+  const DAY = 86400000, MIN = 60000;
+  const state = (checksAge, tasksAge) => {
+    const { sources } = repo({ tree: HEALTH_TREE, tasks: { updated: at(tasksAge), tasks: [] }, checks: { ...CHECKS, generated_at: at(checksAge) } }).view();
+    return [sources.checks.state, sources.tasks.state];
+  };
+  assert.deepStrictEqual(state(7 * DAY, 60 * MIN), ['ok', 'ok']);
+  assert.deepStrictEqual(state(7 * DAY + 1, 60 * MIN + 1), ['stale', 'stale']);
 });
 
 test('stale_data_flagged: a checks file without generated_at is stale, even with a fresh mtime (review R1)', () => {
@@ -353,30 +401,10 @@ test('tasks whose node is missing or not in the tree are listed apart, not count
   assert.match(render(v), /not in the tree: T-2 \(gone\), T-3 \(no purpose\)/);
 });
 
-// ---- the task source written by a tracker poller (purpose doc, schema 1) --------------------
-test('reads a purpose doc (schema 1) as a task source; needs_decision, or an older needs_<name>, means waiting', () => {
-  const doc = { schema: 1, updated: '2026-12-18T19:55:00+08:00', nodes: [
-    { id: 'retry_ok', tickets: [
-      { id: 'PT-1', title: 'a', state_type: 'started', url: 'https://linear.app/x/PT-1', needs_decision: false, due: null },
-      { id: 'PT-2', title: 'b', state_type: 'backlog', url: 'https://linear.app/x/PT-2', needs_decision: true, due: null },
-      { id: 'PT-3', title: 'c', state_type: 'completed', url: 'https://linear.app/x/PT-3', needs_decision: false, due: null },
-      { id: 'PT-4', title: 'd', state_type: 'backlog', url: 'https://linear.app/x/PT-4', needs_ada: true, due: null },
-      { id: 'PT-5', title: 'e', state_type: 'started', url: 'https://linear.app/x/PT-5', needs_ada: false, due: null },
-    ] },
-  ], needs_review: { unlabeled: [{ id: 'PT-9', title: 'z', state_type: 'started' }], unknown_node: [{ id: 'PT-8', title: 'y', state_type: 'started', node: 'gone' }], new_purpose: [], mismatch: [] } };
-  const v = repo({ tasks: doc }).view();
-  assert.strictEqual(v.sources.tasks.state, 'ok');
-  assert.deepStrictEqual(node(v, 'retry_ok').tasks.map((t) => [t.id, t.state]), [['PT-1', 'active'], ['PT-2', 'waiting'], ['PT-4', 'waiting'], ['PT-5', 'active']]);
-  assert.deepStrictEqual(v.unbound.map((t) => t.id).sort(), ['PT-8', 'PT-9']);
-});
-
-test('purpose doc adapter: canceled and duplicate are closed, unstarted and triage idle, an unknown state_type breaks the source (review R4)', () => {
-  const doc = (types) => ({ schema: 1, updated: '2026-12-18T11:55:00Z', nodes: [{ id: 'retry_ok', tickets: types.map((s, i) => ({ id: `J-${i}`, title: s, state_type: s, due: '2026-12-19' })) }] });
-  const v = repo({ tasks: doc(['canceled', 'duplicate', 'unstarted', 'triage', 'backlog', 'started']) }).view({ all: true });
-  assert.deepStrictEqual(node(v, 'retry_ok').tasks.map((t) => [t.title, t.state]), [['unstarted', 'idle'], ['triage', 'idle'], ['backlog', 'idle'], ['started', 'active']]);
-  const bad = repo({ tasks: doc(['in_review']) }).view();
-  assert.strictEqual(bad.sources.tasks.state, 'broken');
-  assert.match(bad.sources.tasks.error, /in_review/);
+test('a task file in any shape but the snapshot is broken, not empty', () => {
+  const v = repo({ tasks: { schema: 1, updated: '2026-12-18T11:55:00Z', nodes: [{ id: 'retry_ok', tickets: [] }] } }).view();
+  assert.strictEqual(v.sources.tasks.state, 'broken');
+  assert.match(v.sources.tasks.error, /tasks must be a list/);
 });
 
 // ---- CLI ------------------------------------------------------------------------------------

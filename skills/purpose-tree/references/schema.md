@@ -28,7 +28,10 @@ except these, which the skills read (the validator checks `sync_ignore`):
 | `confirmed` | no | `{by, on}` | A human confirmed this node's purpose. Missing = draft: a warning, not an error. See below. |
 | `source` | no | list of `{kind, ref, note?}` | Where a drafted purpose was inferred from. See below. |
 
-Any other field is an error, so typos surface.
+| `x-<name>` | no | anything | The project's own (`x-owner: Ada`). The skills never read or change it. |
+
+Any other field is an error, so typos surface. In a tree with a later `version` (`"3.1"`) than the skill reads, it is
+a warning instead: update the skills.
 
 ## `realized_by`: one list, two kinds
 

@@ -30,7 +30,7 @@ const letter = (i) => String.fromCharCode(65 + i);
 
 function str(v, name) {
   // The YAML reader cannot round-trip control characters, U+2028/2029 or lone surrogates: refuse them up front.
-  if (typeof v !== 'string' || !v.trim() || /[\u0000-\u001f\u007f\u2028\u2029]/.test(v) || (v.isWellFormed && !v.isWellFormed())) throw new BadInput(`${name} must be one non-empty line of plain text`);
+  if (typeof v !== 'string' || !v.trim() || /[\u0000-\u001f\u007f\u2028\u2029\p{Surrogate}]/u.test(v)) throw new BadInput(`${name} must be one non-empty line of plain text`);
   return v.trim();
 }
 
@@ -134,10 +134,10 @@ function writeOutbox(rows) {
 
 // ---- commands ------------------------------------------------------------------------------------
 function cardText(d, steps) {
-  const out = [`決策卡 ${d.id}`, `要決定：${d.question}`, '目的路徑：'];
+  const out = [`Decision card ${d.id}`, `To decide: ${d.question}`, 'Purpose path:'];
   steps.forEach((s, i) => out.push(`  ${i ? '› ' : ''}${s.id} — ${s.purpose}`));
-  out.push('選項：');
-  d.options.forEach((o, i) => out.push(`  ${letter(i)}. ${o.label} — 代價：${o.cost}`));
+  out.push('Options:');
+  d.options.forEach((o, i) => out.push(`  ${letter(i)}. ${o.label} — cost: ${o.cost}`));
   return out.join('\n');
 }
 
@@ -161,13 +161,13 @@ function cmdCard(treeFile) {
 function cmdList() {
   const open = readDecisions().filter((d) => d.answer === undefined);
   const parked = new Set(readOutbox().map((r) => r.id));
-  if (!open.length) console.log('沒有待決的決策');
+  if (!open.length) console.log('No open decisions');
   else {
-    console.log(`待決 ${open.length} 題`);
-    for (const d of open) console.log(`  ${d.id} [${d.node}] ${d.question}${parked.has(d.id) ? '（待補送：答案在 outbox，還沒寫進來源）' : ''}`);
+    console.log(`Open decisions: ${open.length}`);
+    for (const d of open) console.log(`  ${d.id} [${d.node}] ${d.question}${parked.has(d.id) ? ` (answer waiting in the outbox, not yet in ${DECISIONS_FILE})` : ''}`);
   }
   const orphans = [...parked].filter((id) => !open.some((d) => d.id === id));
-  if (orphans.length) console.log(`待補送但找不到卡：${orphans.join(', ')}（flush 看原因）`);
+  if (orphans.length) console.log(`Answers in the outbox with no open card: ${orphans.join(', ')} (flush says why)`);
 }
 
 function cmdAnswer(flags) {
@@ -177,7 +177,7 @@ function cmdAnswer(flags) {
   applyAnswer(list, row); // bad input stops here: nothing is parked
   try { writeDecisions(list); } catch (e) {
     try { writeOutbox([...readOutbox(), row]); } catch (e2) { throw new BadInput(`cannot write ${DECISIONS_FILE} (${e.message}) nor ${OUTBOX_FILE} (${e2.message}); answer not saved: ${JSON.stringify(row)}`); }
-    console.error(`${DECISIONS_FILE} 寫不進去（${e.message}）；答案先放在 ${OUTBOX_FILE}，修好後跑 decide.cjs flush`);
+    console.error(`cannot write ${DECISIONS_FILE} (${e.message}); the answer is kept in ${OUTBOX_FILE}. Fix that, then run decide.cjs flush`);
     return 3;
   }
   console.log(`${row.id}: ${list.find((d) => d.id === row.id).answer}`);
@@ -186,7 +186,7 @@ function cmdAnswer(flags) {
 
 function cmdFlush() {
   const rows = readOutbox();
-  if (!rows.length) { console.log('outbox 是空的'); return 0; }
+  if (!rows.length) { console.log('The outbox is empty'); return 0; }
   const list = readDecisions();
   const held = [];
   const problems = [];
@@ -194,10 +194,10 @@ function cmdFlush() {
     try { applyAnswer(list, r); } catch (e) { if (!(e instanceof BadInput)) throw e; held.push(r); problems.push(`${r.id}: ${e.message}`); }
   }
   if (held.length < rows.length) {
-    try { writeDecisions(list); } catch (e) { console.error(`${DECISIONS_FILE} 還是寫不進去（${e.message}）；outbox 原樣保留`); return 3; }
+    try { writeDecisions(list); } catch (e) { console.error(`still cannot write ${DECISIONS_FILE} (${e.message}); the outbox is unchanged`); return 3; }
   }
   writeOutbox(held);
-  console.log(`補送 ${rows.length - held.length} 筆`);
+  console.log(`Answers written: ${rows.length - held.length}`);
   if (problems.length) { console.error(problems.join('\n')); return 1; }
   return 0;
 }
@@ -217,8 +217,8 @@ function main() {
   const cmd = process.argv[2];
   if (!['card', 'list', 'answer', 'flush'].includes(cmd)) fail('Usage: echo <json> | decide.cjs card | decide.cjs list | answer --id D-1 (--choice A | --text …) | flush');
   const loc = locate(process.cwd());
-  if (loc.code === 2) fail('這個專案還沒有目的樹，先 /pt-plant', 2);
-  if (loc.code === 4) fail(`${path.basename(loc.file)} 解析不了：${loc.error}，先修好再來（validate.cjs）`, 4);
+  if (loc.code === 2) fail('No purpose tree here. Plant one first (/pt-plant).', 2);
+  if (loc.code === 4) fail(`${path.basename(loc.file)}: ${loc.error}. Fix it first (validate.cjs).`, 4);
   process.chdir(loc.root);
   let code = 0;
   try {

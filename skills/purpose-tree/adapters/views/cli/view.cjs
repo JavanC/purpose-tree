@@ -4,7 +4,7 @@
 // Usage: view.cjs [--tasks FILE] [--checks FILE] [--node ID] [--depth N] [--all] [--json]
 //                 [--tasks-max-age MINUTES] [--checks-max-age DAYS]
 //   --tasks   a task snapshot: {"updated": ISO time, "tasks": [{id, title?, node?, state, due?, url?}]}
-//             with state active|waiting|idle|done, or a per-project purpose doc (schema 1) from a tracker poller.
+//             with state active|waiting|idle|done.
 //   --checks  saved output of `purpose-review/scripts/review.cjs --run-checks` (view never runs a check).
 // Tasks bound in purpose-tree.work.yaml show without --tasks; an open card in purpose-tree.decisions.yaml
 // marks its task waiting. Idle tasks with no due date are hidden unless --all.
@@ -16,7 +16,7 @@ const { parseYaml } = require(path.join(lib, 'validate.cjs'));
 const { collectNodes, findTree } = require(path.join(lib, 'tree.cjs'));
 const { locate } = require(path.join(lib, 'locate.cjs'));
 const { readWork } = require(path.join(lib, 'workfile.cjs'));
-const { checkTask, fromSnapshot } = require(path.join(lib, 'contract.cjs'));
+const { SCHEMA_VERSION, checkVersion, fromSnapshot } = require(path.join(lib, 'contract.cjs'));
 
 const CHECK_RESULTS = ['ok', 'failing', 'false_green', 'no_check', 'negative_error'];
 const DEFAULT_TASKS_MAX_AGE_MIN = 60;
@@ -24,45 +24,28 @@ const DEFAULT_CHECKS_MAX_AGE_DAYS = 7;
 
 class BadInput extends Error {}
 
+// What a source says about its own file: the warnings, and its version when that is later than this skill reads.
+const later = (doc, warnings) => ({ ...(doc.schema_version > SCHEMA_VERSION ? { schema_version: doc.schema_version } : {}), ...(warnings.length ? { warnings } : {}) });
+
 // ---- the task source -----------------------------------------------------------------------
 function readTaskSource(file, now, maxAgeMin) {
   if (!file) return { source: { state: 'none' }, tasks: [] };
   let doc;
   try { doc = JSON.parse(fs.readFileSync(file, 'utf8')); } catch (e) { return broken(e.message.split('\n')[0]); }
   let tasks;
-  try { tasks = doc && doc.schema === 1 && Array.isArray(doc.nodes) ? fromPurposeDoc(doc) : fromSnapshot(doc); } catch (e) { return broken(e.message); }
+  const warnings = [];
+  try { tasks = fromSnapshot(doc, warnings); } catch (e) { return broken(e.message); }
+  const unknown = tasks.filter((x) => x.unknown_state).map((x) => ({ id: x.id, state: x.unknown_state }));
+  tasks = tasks.map(({ unknown_state, ...x }) => x);
   const t = Date.parse(doc.updated);
-  const source = { state: 'ok', updated: Number.isNaN(t) ? null : doc.updated };
+  const source = { state: 'ok', updated: Number.isNaN(t) ? null : doc.updated, ...later(doc, warnings), ...(unknown.length ? { unknown_states: unknown } : {}) };
   if (Number.isNaN(t)) Object.assign(source, { state: 'stale', error: 'no updated time' });
   else {
     source.age_minutes = Math.floor((now - t) / 60000);
-    if (source.age_minutes > maxAgeMin) source.state = 'stale';
+    if (now - t > maxAgeMin * 60000) source.state = 'stale';
   }
   return { source, tasks };
   function broken(error) { return { source: { state: 'broken', error }, tasks: [] }; }
-}
-
-// A purpose doc (schema 1): a tracker poller writes one per project. A ticket waits on a person when
-// `needs_decision: true`; older pollers named the flag after that person (`needs_<name>: true`).
-const needsDecision = (t) => t.needs_decision === true
-  || Object.keys(t).some((k) => /^needs_[a-z]+$/.test(k) && k !== 'needs_review' && t[k] === true);
-
-function fromPurposeDoc(doc) {
-  const BY_TYPE = { completed: 'done', canceled: 'done', duplicate: 'done', started: 'active', unstarted: 'idle', backlog: 'idle', triage: 'idle' };
-  const state = (t) => {
-    const s = BY_TYPE[t.state_type];
-    if (!s) throw new Error(`ticket ${t.id}: unknown state_type ${JSON.stringify(t.state_type)}`);
-    return s !== 'done' && needsDecision(t) ? 'waiting' : s;
-  };
-  const one = (t, node) => checkTask({ id: t && t.id, title: t && t.title, url: t && t.url, due: t && t.due ? String(t.due).slice(0, 10) : null, node, state: state(t || {}) }, 'ticket');
-  const out = [];
-  for (const n of doc.nodes) for (const t of (n && n.tickets) || []) out.push(one(t, n.id));
-  const r = doc.needs_review || {};
-  for (const t of r.unlabeled || []) out.push(one(t, null));
-  for (const t of r.new_purpose || []) out.push(one(t, null));
-  for (const t of r.unknown_node || []) out.push(one(t, t.node || null));
-  for (const t of r.mismatch || []) out.push(one(t, t.node || null));
-  return out;
 }
 
 // ---- check results ---------------------------------------------------------------------------
@@ -71,12 +54,15 @@ function readChecks(file, now, maxAgeDays) {
   let doc;
   try { doc = JSON.parse(fs.readFileSync(file, 'utf8')); } catch (e) { return { source: { state: 'broken', error: e.message.split('\n')[0] }, byId: null }; }
   if (!doc || !Array.isArray(doc.health_checks)) return { source: { state: 'broken', error: 'health_checks must be a list (save the output of review.cjs --run-checks)' }, byId: null };
+  const warnings = [];
+  try { checkVersion(doc, warnings); } catch (e) { return { source: { state: 'broken', error: e.message }, byId: null }; }
+  const said = later(doc, warnings);
   const byId = new Map(doc.health_checks.filter((c) => c && c.id).map((c) => [String(c.id), c]));
   // Only review.cjs's own stamp counts: a file's mtime changes on every copy, so it cannot prove a result is recent.
   const t = Date.parse(doc.generated_at);
-  if (Number.isNaN(t)) return { source: { state: 'stale', error: 'no generated_at' }, byId };
+  if (Number.isNaN(t)) return { source: { state: 'stale', error: 'no generated_at', ...said }, byId };
   const age = Math.floor((now - t) / 86400000);
-  return { source: { state: age > maxAgeDays ? 'stale' : 'ok', generated_at: doc.generated_at, age_days: age }, byId };
+  return { source: { state: now - t > maxAgeDays * 86400000 ? 'stale' : 'ok', generated_at: doc.generated_at, age_days: age, ...said }, byId };
 }
 
 function manualStatus(hc, now) {
@@ -177,6 +163,7 @@ function buildView({ root, treeFile, tasksFile = null, checksFile = null, now = 
   const inTree = (t) => t.node && !isDraft(t) && byId.has(t.node);
   const apart = (keep) => (onlyNode ? [] : shown.filter(keep).map((t) => ({ ...strip(t), node: t.node })));
   return {
+    schema_version: SCHEMA_VERSION,
     sources: { tasks: tasksSource, checks: checks.source },
     nodes: out,
     unbound: apart((t) => !inTree(t) && !isDraft(t)),
@@ -198,7 +185,8 @@ function sourceLine(name, s) {
 // Branch lines (├── └── │) are drawn always, also when piped: agents read --json, and the text
 // form is for people; a second plain mode would double what the tests must hold.
 function render(v) {
-  const lines = [`${sourceLine('tasks', v.sources.tasks)} · ${sourceLine('checks', v.sources.checks)}`];
+  const lines = [`${sourceLine('tasks', v.sources.tasks)} · ${sourceLine('checks', v.sources.checks)}`, ...(v.sources.tasks.warnings || []).map((w) => `warning: ${w}`),
+    ...(v.sources.checks.warnings || []).map((w) => `warning: checks: ${w}`)];
   const shown = new Set(v.nodes.map((n) => n.id));
   const kids = new Map();
   for (const n of v.nodes) if (shown.has(n.parent)) kids.set(n.parent, [...(kids.get(n.parent) || []), n.id]);

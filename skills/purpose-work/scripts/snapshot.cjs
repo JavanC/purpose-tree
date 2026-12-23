@@ -9,11 +9,10 @@ const fs = require('fs');
 const path = require('path');
 const lib = path.join(__dirname, '..', '..', 'purpose-tree', 'scripts');
 const { locate } = require(path.join(lib, 'locate.cjs'));
-const { validateSnapshot } = require(path.join(lib, 'contract.cjs'));
-const { loadConfig, CONFIG_FILE } = require(path.join(__dirname, '..', 'adapters', 'trackers', 'common.cjs'));
-
-const TRACKERS = path.join(__dirname, '..', 'adapters', 'trackers');
-const KINDS = fs.readdirSync(TRACKERS).filter((d) => fs.existsSync(path.join(TRACKERS, d, 'tracker.cjs')));
+const { parseYaml } = require(path.join(lib, 'validate.cjs'));
+const { collectNodes } = require(path.join(lib, 'tree.cjs'));
+const { SCHEMA_VERSION, validateSnapshot } = require(path.join(lib, 'contract.cjs'));
+const { loadConfig, loadTracker, ConfigError, CONFIG_FILE } = require(path.join(__dirname, '..', 'adapters', 'trackers', 'common.cjs'));
 
 function parseArgs(argv) {
   const o = {};
@@ -35,11 +34,13 @@ async function main() {
   let config;
   try { config = loadConfig(loc.root); } catch (e) { return fail(`${CONFIG_FILE}: ${e.message}`); }
   if (!config) return fail(`no ${CONFIG_FILE} at ${loc.root}; see purpose-work/adapters/trackers/`, 3);
-  if (!KINDS.includes(config.tracker)) return fail(`${CONFIG_FILE}: unknown tracker "${config.tracker}" (${KINDS.join(', ')})`);
   try {
-    const doc = await require(path.join(TRACKERS, config.tracker, 'tracker.cjs')).snapshot({ root: loc.root, config, env: process.env });
-    validateSnapshot(doc);
-    const text = JSON.stringify(doc, null, 2) + '\n';
+    const nodes = collectNodes(parseYaml(fs.readFileSync(loc.file, 'utf8')).root).map((n) => n.id).filter(Boolean);
+    const doc = await loadTracker(config.tracker).snapshot({ root: loc.root, config, nodes, env: process.env, fetch: globalThis.fetch, now: new Date() });
+    const warnings = [];
+    validateSnapshot(doc, warnings);
+    for (const w of warnings) console.error(`warning: ${w}`);
+    const text = JSON.stringify({ schema_version: SCHEMA_VERSION, ...doc }, null, 2) + '\n';
     if (!o.out) return process.stdout.write(text);
     // Write then rename: a view reading at the same moment sees the old file or the new one, never half.
     const out = path.resolve(process.cwd(), o.out);
@@ -47,7 +48,7 @@ async function main() {
     fs.writeFileSync(tmp, text);
     fs.renameSync(tmp, out);
     console.error(`purpose-work: ${doc.tasks.length} tasks from ${config.tracker} -> ${o.out}`);
-  } catch (e) { fail(`${config.tracker}: ${e.message}`); }
+  } catch (e) { fail(`${e instanceof ConfigError ? CONFIG_FILE : config.tracker}: ${e.message}`); }
 }
 
 if (require.main === module) main();

@@ -17,7 +17,7 @@ test('purpose-tree SKILL.md: replacing an implementation needs a duty-by-duty me
   const s = m[1];
   assert.match(s, /每條|each duty|every duty/i);
   assert.match(s, /metric/);
-  assert.match(s, /換實作後失去量測/);
+  assert.match(s, /measurement lost after the replacement/);
   assert.match(s, /replaced\.cjs/);
 });
 
@@ -32,6 +32,14 @@ test('purpose-reconcile SKILL.md runs replaced.cjs and turns lost measurement in
   assert.match(md, /replaced\.cjs/);
   assert.match(md, /lost_measurement/);
   assert.match(md, /duties_needed/);
+});
+
+test('purpose-plant SKILL.md: the draft and the questions are two lists, and accepting the draft does not answer a question', () => {
+  const s = fs.readFileSync(path.join(__dirname, '..', '..', 'purpose-plant', 'SKILL.md'), 'utf8').split('\n## Bootstrap\n')[1].split('\n## ')[0];
+  const step = s.split(/^5\. /m)[1].split(/^6\. /m)[0];
+  assert.doesNotMatch(step, /one numbered list/);
+  assert.match(step, /\*\*The draft\*\*[\s\S]*1, 2, 3[\s\S]*\*\*Questions\*\*[\s\S]*Q1, Q2/);
+  assert.match(step, /"Accept all" .*draft only/);
 });
 
 test('purpose-tree SKILL.md: a "## View" section says how to show the tree with its work, and that view runs no check', () => {

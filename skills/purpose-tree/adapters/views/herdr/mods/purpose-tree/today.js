@@ -51,10 +51,6 @@ export function parseTabs(raw) {
   try { const o = JSON.parse(raw ?? "{}"); return o && typeof o === "object" && !Array.isArray(o) ? o : {}; } catch { return {}; }
 }
 
-// today.json item 的可選欄位 "working": true＝這張票正在處理，票沒收完就一直轉、agent 關掉不熄（面板標題前顯示轉圈圖示）。
-// 只認 boolean true；已完成的票不顯示（done 優先）。
-export const isWorking = (x) => x?.working === true && x?.status !== "done";
-
 const PERSONAL = new Set(); // 個人分頁的資料來源（原本的私人面板按來源分）；view json 的 source 一律是 "view"，所以預設都在工作分頁
 export const isPersonalSource = (s) => PERSONAL.has(s);
 // 專案屬於哪個分頁：資料夾裡 projects.json 的 tab 指定（override）優先；
@@ -71,15 +67,4 @@ export function parseTabMap(text) {
     if (typeof p?.slug === "string" && TAB_ALIAS[p.tab]) out[p.slug] = TAB_ALIAS[p.tab];
   }
   return out;
-}
-
-// 讀 today.json；回 { items, date } 或 { err }（err 是給人看的一行）
-export function parseToday(text) {
-  if (text == null) return { err: "today.json 還沒產生" };
-  let j;
-  try { j = JSON.parse(text); } catch { return { err: "today.json 格式壞了" }; }
-  if (!j || !Array.isArray(j.items)) return { err: "today.json 缺 items" };
-  const items = j.items.filter((x) => x && typeof x === "object" && x.id != null && x.title != null)
-    .map((x) => ({ id: String(x.id), title: String(x.title), source: String(x.source ?? ""), project: x.project ? String(x.project) : "", due: typeof x.due === "string" ? x.due : "", done: x.status === "done", flags: Array.isArray(x.flags) ? x.flags.map(String) : [], working: isWorking(x) }));
-  return { items, date: typeof j.date === "string" ? j.date : "" };
 }

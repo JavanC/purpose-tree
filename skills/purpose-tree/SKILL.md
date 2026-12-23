@@ -1,6 +1,8 @@
 ---
 name: purpose-tree
 description: The purpose-tree method — how to read, write, and check a project's tree of purposes (why each part exists) separately from its implementations (what currently realizes them). Use when creating, reading, editing, or validating purpose-tree.yaml or architecture.yaml, or when deciding whether a change serves a project's purposes.
+metadata:
+  version: "1.0.0"
 ---
 
 A project's **purpose tree** records *why* each part of the project exists. Implementations
@@ -72,6 +74,7 @@ root:
 - If a sub-purpose is later replaced by a single tool, swap the object for a string.
 - Top-level `sync_ignore:` lists noise directories (default `data/`, `drafts/`) that
   sync skips; see the schema.
+- A field of the project's own starts with `x-` (`x-owner: Ada`); the skills leave it alone. Any other unknown field is an error.
 - **Legacy trees:** a `goals:` map (key = id, value = node) is read as sub-purposes
   appended to `realized_by`. Do not convert unless asked.
 
@@ -133,13 +136,13 @@ Two kinds of node, two kinds of authority:
 When a `realized_by` item is replaced (not just renamed), the purpose can lose a measurement
 without any check turning red: the old thing did several jobs, the new one does fewer, and the
 metrics that watched the dropped jobs vanish with it. Example: a team replaced its
-full `/end` with a light close-out. Its duties 教訓落地 and 交付物落地 had no metric
-afterwards; the only one left was a stock number ("lines left in 今日學到", healthy at 0), and
+full session close-out with a light one. Its duties "lessons are filed" and "deliverables are filed" had no metric
+afterwards; the only one left was a stock number ("lines left in today's notes", healthy at 0), and
 0 means both "all landed" and "nothing was written". Every close-out looked healthy.
 
 Rule: list **each duty** of the old implementation, one per line, and map each to **one
-metric** of the new implementation. A duty with no metric is reported as **換實作後失去量測**
-(measurement lost after the replacement): propose a metric for it, or write down that the duty
+metric** of the new implementation. A duty with no metric is reported as **measurement lost after the replacement**
+(`lost_measurement`): propose a metric for it, or write down that the duty
 was dropped on purpose.
 
 - A duty is something that would be missed if it stopped, not a feature name. Read the old
@@ -181,7 +184,7 @@ project's tracker.
   result, and `awaiting_check since <date>` when purpose-work marked it done. Each task shows
   `active`, `waiting` (also: an open purpose-decide card) or `idle`, its due date and link.
 - `--tasks`: a task snapshot `{"updated": "<ISO time>", "tasks": [{"id", "title", "node", "state", "due", "url"}]}`
-  (`state` is active|waiting|idle|done), or a per-project purpose doc (schema 1) written by a tracker poller. Tasks bound in
+  (`state` is active|waiting|idle|done; another word shows as idle, with a warning). Tasks bound in
   `purpose-tree.work.yaml` show even without it.
 - `--checks`: a saved `purpose-review/scripts/review.cjs --run-checks` output. view never runs a check; a
   command check that file does not have shows `not_run`. The file's age comes from its `generated_at` (review.cjs

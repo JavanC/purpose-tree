@@ -6,7 +6,7 @@ const test = require('node:test');
 const assert = require('node:assert');
 const path = require('path');
 
-const logic = () => import(path.join(__dirname, '..', 'adapters', 'views', 'herdr', 'logic.js'));
+const logic = () => import(path.join(__dirname, '..', 'adapters', 'views', 'herdr', 'mods', 'purpose-tree', 'logic.js'));
 
 // The Spaces sidebar's rule, written out on its own: each new space takes the least-used palette color,
 // the first in palette order on a tie; colors already given never move.

@@ -60,15 +60,15 @@ function repo({ work } = {}) {
   return { dir, write, run, workText };
 }
 
-test('--run-checks: awaiting node with a check is run, one without is a no_check gap, both are cleared', () => {
+test('--run-checks: an awaiting node with a check is run and cleared; one without is a no_check gap and stays until the human answered', () => {
   const r = repo({ work: WORK });
   const { code, json } = r.run('--run-checks');
   assert.strictEqual(code, 0);
   assert.deepStrictEqual(json.awaiting.checked.map((x) => [x.node, x.status]), [['checked', 'ok']]);
   assert.deepStrictEqual(json.awaiting.no_check.map((x) => x.node), ['unchecked']);
-  assert.deepStrictEqual(json.awaiting.cleared.sort(), ['checked', 'unchecked']);
+  assert.deepStrictEqual(json.awaiting.cleared, ['checked']);
   const after = r.workText();
-  assert.ok(!/node: checked\n\s+since/.test(after) && !/node: unchecked/.test(after), after);
+  assert.ok(!/node: checked\n\s+since/.test(after) && /node: unchecked/.test(after), after);
   assert.match(after, /node: ghost/);          // not clearable: nothing to verify against
   assert.match(after, /task: T-1/);            // done is reconcile's, left alone
   assert.match(after, /idea: "x"/);            // intake is left alone
@@ -166,9 +166,53 @@ test('manual check last run before the work (since) is not cleared', () => {
 });
 
 test('CRLF work file with a commented header is still cleared', () => {
-  const r = repo({ work: 'awaiting_check:  # verify\r\n  - node: unchecked\r\n    since: 2026-12-18\r\n' });
+  const r = repo({ work: 'awaiting_check:  # verify\r\n  - node: checked\r\n    since: 2026-12-18\r\n' });
   const { json } = r.run('--run-checks');
-  assert.deepStrictEqual(json.awaiting.cleared, ['unchecked']);
+  assert.deepStrictEqual(json.awaiting.cleared, ['checked']);
+});
+
+test('a health_check without fails_when is no check: --run-checks keeps the entry', () => {
+  const r = repo({ work: WORK });
+  r.write('purpose-tree.yaml', TREE.replace(/        fails_when[^\n]*\n/, ''));
+  const { json } = r.run('--run-checks');
+  assert.deepStrictEqual(json.awaiting.cleared, []);
+  assert.match(r.workText(), /node: checked\n\s+since/);
+});
+
+test('--record settled: the human answered for a node with no check, so its entry goes; the others stay', () => {
+  const r = repo({ work: WORK });
+  r.write('a.json', JSON.stringify({ settled: ['unchecked'] }));
+  const { code, json, stderr } = r.run('--record', 'a.json');
+  assert.strictEqual(code, 0, stderr);
+  assert.strictEqual(json.settled, 1);
+  assert.doesNotMatch(r.workText(), /node: unchecked/);
+  assert.match(r.workText(), /node: checked\n\s+since/);
+  assert.match(r.workText(), /node: ghost/);
+});
+
+test('--record settled: a node that waits for nothing, or a bad list, exits 1 and writes nothing, the other answers included', () => {
+  for (const settled of [['checked', 'root'], 'unchecked', [null]]) {
+    const r = repo({ work: WORK });
+    const tree = fs.readFileSync(path.join(r.dir, 'purpose-tree.yaml'), 'utf8');
+    r.write('a.json', JSON.stringify({ settled, confirm: [{ node: 'checked', by: 'Ann' }] }));
+    const { code, stderr } = r.run('--record', 'a.json');
+    assert.strictEqual(code, 1, JSON.stringify(settled));
+    assert.match(stderr, /settled/);
+    assert.strictEqual(r.workText(), WORK);
+    assert.strictEqual(fs.readFileSync(path.join(r.dir, 'purpose-tree.yaml'), 'utf8'), tree);
+  }
+});
+
+test('--record settled: the tree cannot be written → the work file is as it was, so the same answers can be recorded again', () => {
+  const r = repo({ work: WORK });
+  const tree = path.join(r.dir, 'purpose-tree.yaml');
+  r.write('a.json', JSON.stringify({ settled: ['unchecked'], confirm: [{ node: 'checked', by: 'Ann' }] }));
+  fs.chmodSync(tree, 0o444);
+  assert.strictEqual(r.run('--record', 'a.json').code, 1);
+  assert.strictEqual(r.workText(), WORK);
+  fs.chmodSync(tree, 0o644);
+  assert.strictEqual(r.run('--record', 'a.json').code, 0);
+  assert.doesNotMatch(r.workText(), /node: unchecked/);
 });
 
 test('an awaiting entry without a node key is unknown_node, not "undefined"', () => {

@@ -1,6 +1,6 @@
 {
   "name": "purpose-tree",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "description": "🌳 Purpose Tree: agent skills that keep a tree of why each part of your project exists, and keep it true.",
   "keywords": [
     "ai",
@@ -12,6 +12,10 @@
   "files": [
     "skills"
   ],
+  "scripts": {
+    "test": "node --test skills/*/tests/*.test.cjs",
+    "version": "node scripts/sync-version.cjs"
+  },
   "author": "Javan <https://github.com/JavanC>",
   "license": "MIT",
   "repository": {

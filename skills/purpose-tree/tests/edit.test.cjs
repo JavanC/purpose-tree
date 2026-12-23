@@ -99,3 +99,14 @@ test('review round 1: a block scalar ending in a #-line keeps it inside the fiel
   const out = setField(t, 'root', 'confirmed', ['by: J', 'on: 2026-11-20'], { after: 'end' });
   assert.strictEqual(parseYaml(out).root.status_note, 'multi\n# not a comment\n');
 });
+
+test('x- fields are still there, unchanged, after a confirm and after a field is set', () => {
+  const own = '      x-owner: "Ada"   # who to ask\n      x-cost:\n        per_month: 3\n';
+  const tree = `version: "3.0"\nroot:\n  id: root\n  purpose: R.\n  realized_by:\n    - id: a\n      purpose: A.\n${own}`;
+  const confirmed = confirmNodes(tree, 'all', 'J', '2026-12-22').text;
+  const set = setField(confirmed, 'a', 'confirmed', ['by: "K"', 'on: 2026-12-23']);
+  for (const text of [confirmed, set, setField(set, 'a', 'reviewed', ['- kind: stale', '  said: b', '  answer: kept', '  on: 2026-12-23'])]) {
+    assert.ok(text.includes(own), text);
+    assert.deepStrictEqual(validate(parseYaml(text)).errors, []);
+  }
+});

@@ -42,7 +42,7 @@ The same tree can be shown in different ways. Each one is a view adapter you can
 
 | [Terminal: `view.cjs`](skills/purpose-tree/adapters/views/cli/README.md) | [herdr panel](skills/purpose-tree/adapters/views/herdr/README.md) |
 |---|---|
-| ![The terminal view: the purpose tree with the tasks, health and stale data under each purpose](docs/images/view-demo.png) | ![The herdr panel: projects in the side panel, one open with its purposes, tasks and a decision card](docs/images/purpose-tree-herdr-en.png) |
+| ![The terminal view: the purpose tree with the tasks, health and stale data under each purpose](docs/images/view-demo.png) | ![The herdr panel: projects in the side panel, one open with its purposes, tasks and a decision card](skills/purpose-tree/adapters/views/herdr/preview.png) |
 | Prints the whole tree in a terminal: the tasks under each purpose, the health check results, and a mark on any data that is old. | The tree in a side panel next to your agents: the tasks under each purpose, which are in progress, and which wait on your decision. |
 
 How to install and use each is in its own README: follow the name in the table head.
@@ -51,9 +51,9 @@ How to install and use each is in its own README: follow the name in the table h
 
 Every purpose in the tree lists the implementations that realize it today: code, services or tools.
 
-Before you build anything, ask which purpose it serves. `/pt-grow` maps your idea to a purpose in the tree, then ties the task to it; if nothing fits, it writes a draft purpose for you to confirm. A task tied to no purpose shows up on its own line, like `T-30` above.
+Before you build anything, ask which purpose it serves. `/pt-grow` maps your idea to a purpose in the tree, then ties the task to it; if nothing fits, it writes a draft purpose for you to confirm. A task tied to no purpose shows up on its own line, like `T-30` in the picture above.
 
-Tasks stay in the tool you already use. Three are supported today:
+Tasks stay in the tool you already use. Supported today:
 
 | Tasks live in | Where the purpose is |
 |---|---|
@@ -61,7 +61,7 @@ Tasks stay in the tool you already use. Three are supported today:
 | [Linear](skills/purpose-work/adapters/trackers/linear/README.md) | A label on the task, named after the purpose id. |
 | [Asana](skills/purpose-work/adapters/trackers/asana/README.md) | A single-select custom field on the task, whose options are the purpose ids. |
 
-How to set up each is in its own README. To connect another tool, add a folder that writes the same `tasks.json`; the format is in [the contract](skills/purpose-tree/references/contract.md).
+`/pt-plant` sets these up for you: once you agree, your agent makes the labels or the field, and keeps them in line when the tree changes. How to do it by hand is in each one's README. To connect another tool, add a folder that writes the same `tasks.json`; the format is in [the contract](skills/purpose-tree/references/contract.md).
 
 ---
 
@@ -69,14 +69,21 @@ How to set up each is in its own README. To connect another tool, add a folder t
 
 ### Install
 
-```bash
-npx skills add JavanC/purpose-tree          # this project
-npx skills add JavanC/purpose-tree -g       # all projects
-```
+1. Install the skills:
+
+   ```bash
+   npx skills add JavanC/purpose-tree          # this project
+   npx skills add JavanC/purpose-tree -g       # all projects
+   ```
+
+2. In your project's git repo, open your agent and type `/pt-plant`. It drafts the tree from your code, and you confirm it.
+3. Answer up to three questions: where your tasks live, whether to block new tasks that name no purpose, and whether you want the panel in [Herdr](https://herdr.dev), an app for working with agents. Linear and Asana need an API key that may write in your environment; it tells you where to put it if there is none.
+
+It shows every change before making it, then checks each part. Run `/pt-plant` again at any time to set up what is missing; it does not touch the tree.
 
 ### Use
 
-1. **The first time**: type `/pt-plant` to plant the project's first purpose tree.
+1. **The first time**: type `/pt-plant` to plant the tree and set up the rest.
 2. **Before you start on something**: type `/pt-grow <idea>` to map it to a purpose and tie the tasks to it.
 3. **After the code changes**: type `/pt-tend` so the implementations in the tree catch up with the code.
 4. **When you want to tidy the whole tree**: type `/pt-prune`.
@@ -85,11 +92,14 @@ npx skills add JavanC/purpose-tree -g       # all projects
 
 ### Update
 
-A release is a commit on `main` of this repo, tagged `skills-YYYY-MM-DD`. The skills CLI does not notify you, so update now and then:
+Each release has one version number, such as `v1.0.0`: the same on GitHub, on npm and in every skill. The skills CLI does not notify you, so update now and then:
 
 ```bash
-npx skills update -g      # global installs; -p for project installs
+npx skills update -g                                       # global installs; -p for project installs
+grep version: ~/.claude/skills/purpose-tree/SKILL.md       # the version you have; .claude/skills/… for project installs
 ```
+
+Then type `/pt-plant` in your project again. It brings the panel, the gate and the background job up to date, also after you moved the skills between a project and a global install.
 
 To hear about new releases, watch this repo on GitHub with **Watch → Custom → Releases**. Each release lists what changed.
 
@@ -111,13 +121,11 @@ The entries carry `disable-model-invocation: true`, so in Claude Code only you c
 The six blocks:
 
 - **`purpose-tree`**: the method itself, how a purpose tree is written, with a validator and `view.cjs`. The other blocks build on it.
-- **`purpose-plant`**: plants the first tree in a project that has none. It asks for the root purpose in an empty project, or drafts a tree from the existing code for you to confirm. It also rebuilds a tree that no longer parses.
+- **`purpose-plant`**: plants the first tree in a project that has none. It asks for the root purpose in an empty project, or drafts a tree from the existing code for you to confirm. Then it sets up the task tool, the gate and the panel you choose. It also rebuilds a tree that no longer parses.
 - **`purpose-work`**: before work starts, maps the idea to a purpose, writes down what it is for, what triggers it and how to verify it, runs a pre-mortem, and ties the tasks to the purpose. The work record is `purpose-tree.work.yaml`.
 - **`purpose-decide`**: when the work waits on your decision, makes a decision card: what to decide, and one line of cost per option. The answer goes in `purpose-tree.decisions.yaml`.
 - **`purpose-reconcile`**: at the end of a session, looks at the code that changed, proposes updates to the purposes' implementations, and flags changes that serve no purpose. With nothing to ask it stays quiet and prints a one-line summary; an agent with nobody to ask hands the questions to whoever dispatched it.
 - **`purpose-review`**: reviews the whole tree for gaps, paths that no longer exist, nodes left too long, failing health checks, better ways to realize a purpose, and nodes that should split, merge or grow children. The result is one list, top down, at most 10 items. Promoting drafts, and adding, changing or deleting purposes, happen here too.
-
-`purpose-sync` is the old name of `purpose-reconcile`. It stays for this release as an alias and is removed in the next.
 
 Purposes, at any level, change only when you confirm them; the AI proposes implementations. Answers to review suggestions are kept under each node's `reviewed`, so the same suggestion is not asked again.
 
@@ -125,14 +133,35 @@ Purposes, at any level, change only when you confirm them; the AI proposes imple
 
 ## What's New
 
+### v1.0.0
+
+- **BREAKING — `purpose-sync` is removed.** It was the old name of `purpose-reconcile`. Three things to do when you update: (1) anything of yours that calls the skill `purpose-sync` (a session-end skill or hook) should call `purpose-reconcile`; (2) anything that runs `purpose-sync/scripts/changes.cjs` or `pending.cjs` by path should run the same file in `purpose-reconcile/scripts/`; (3) `npx skills update` leaves the old folder behind, so delete it with `npx skills remove purpose-sync -g` (without `-g` for a project install). The summary line still starts with `purpose-sync:`, so scripts that count it keep working
+- **Gate: act on this if your tools name a Linear project by its id.** While `linear.project_id` is not set, the gate now blocks every new Linear task whose project is given by an id, because it cannot tell which project that is; it used to let them through. Run `/pt-plant`, or set `linear.project_id` yourself. The gate also reads `projectId` and `labelIds`, which some Linear servers send
+- **`/pt-plant` sets up the rest** — after you confirm the tree, it asks up to three questions (where your tasks live, whether to block tasks with no purpose, whether you want the panel), shows every change, and makes them once you agree: the Linear labels or the Asana field, `purpose-tree.tracker.json`, the hook in `.claude/settings.json`, the herdr panel and a background job that keeps it fresh. Then it checks each part and says what is set up, what is not, and what is left for you. In a project that has a tree it only does the set-up, and what is already there is left alone
+- **Your agent keeps the labels, not you** — in Asana it now makes the purpose field and its options too, in that project only; you do it by hand only when Asana refuses, and it says why. When a purpose is added, renamed or removed, it brings the Linear labels or Asana options in line after showing you the tasks that have them. A label that a task still has is never removed, and in Linear a label with another project's name on it (`find·blog`) is left alone
+- **Version numbers** — releases are now numbered (`v1.0.0`) instead of dated, with one number for GitHub, npm and every skill. The version you have is under `metadata` in each installed `SKILL.md`. The number starts above the old Homunculus CLI's last one (v0.12.1)
+- **herdr panel** — clicking a red project now reaches its cards in the list at the bottom, also when the project is already open; each further click moves to the next card. A card whose task is finished is listed there, under its project, instead of staying on the finished task
+- **herdr panel: card numbers on the tasks** — when cards of another mod wait on a task, their numbers now come before the task's name (`D-7 CB-14 …`), so you can find a card without selecting tasks one by one. A card title that had the task's id in brackets no longer shows empty brackets
+- **herdr panel: its files moved** — from `adapters/views/herdr/` to `adapters/views/herdr/mods/purpose-tree/`, the folder shape Herdr's Gallery asks for. A panel you installed keeps working. To get this version's panel, run `/pt-plant` again in a project it set up, or, if you installed it by hand, the same command as before: `node <purpose-tree skill>/adapters/views/herdr/install.cjs` (with your `--lang`). `install.cjs`, `setup.cjs` and `refresh.cjs` stay where they were, so the refresh job needs no change. Only a script of your own that copies `main.js` and the other panel files needs the new path
+- **herdr panel: with no projects it says what to do next** — how to install the skills and to run `/pt-plant`
+- **purpose-review** — `--run-checks` no longer clears the awaiting-check mark of a node that has no health check: nothing was checked. The mark stays until you answer (`settled` in `--record`) or the node gets a check
+- **herdr panel: a red task name always means it waits on you** — an overdue task's name was red too. Now only its date is
+- **Script output is English** — `decide.cjs` printed Chinese to everyone. Scripts now print English and your agent shows it in your language
+- **Add your own task tool** — a tracker is now one folder: it declares the tools that create a task (`createTools`), and the gate, its hook and `/pt-plant` read them there. How: [contract](skills/purpose-tree/references/contract.md), "Adding an adapter". The gate no longer judges your config on a call to another tracker's tool
+- **Show the results of your own CI or monitoring** — the file `view.cjs --checks` reads is now described, so any program can write it: [contract](skills/purpose-tree/references/contract.md), "The check results"
+- **Contributing** — [CONTRIBUTING.md](CONTRIBUTING.md) says which files a new tracker, view or gate needs, how to run the tests, and what happens to a pull request. A pull request runs the same tests
+- **Newer files do not break older skills** — a task state the skill does not know shows as idle with a warning, instead of the whole task list being refused. In a tree with a later `version: "3.x"`, an unknown field is a warning; in `"3.0"` it stays an error. Fields that start with `x-` (`x-owner`) are yours: always allowed, never changed. The task snapshot, the check results and the view json now carry `schema_version`; a file from a later version is read, with a warning to update. The herdr panel shows these warnings above the tree
+- **Gate: a Linear sub-issue needs a purpose too.** Linear puts a sub-issue in its parent's project, so a new one that named a parent and no project used to get past the gate. It now needs a purpose label, or the name of its project when that is another one
+- **`/pt-plant` shows the draft and its questions apart** — "Accept all" accepts the draft and answers no question; a question you leave open is kept for later
+- **purpose-reconcile says when nothing was lost** — after you replace an implementation, one line says that every duty of the old one still has a metric
+- **BREAKING — `view.cjs --tasks` reads only the task snapshot.** The undocumented older shape (`schema: 1`, with `needs_<name>` flags) is gone; write the [snapshot](skills/purpose-tree/references/contract.md) instead
+
 ### skills-2026-12-22
 
 - **Gate: act on this if you use Linear.** Newer Linear MCP servers create issues with a tool named `CreateIssue`, which the gate did not check. Update, then add `CreateIssue` to the `matcher` in your hook settings (see the [gate README](skills/purpose-work/adapters/gates/claude-code/README.md)); without it the hook never runs. These servers name projects and labels by id, so list the ids in the new `linear.aliases` and `linear.labels`
 - **Gate: several projects** — if an agent creates tasks for several projects from one folder, list them in one file and run the hook with `--config <file>` ([how](skills/purpose-work/adapters/gates/claude-code/README.md), "Several projects from one place"). One project needs no change
 - **Linear tracker** — `linear.milestones` limits the tree to the issues of some milestones, in the snapshot and in the gate. A project URL that ends in Linear's short id is recognized
 - **herdr panel** — cards tied to no purpose are in one section at the bottom, under their project's name. Clicking a red tab selects the first card that waits for you on it and scrolls to it. A red tab always has a red project or a card in that section. `projects.json` takes `aliases` (more names a card may call a project by) and `tab_names` (the names of the two tabs)
-- **Known issues** (to be fixed in a later release) — `review.cjs --run-checks` clears the awaiting-check mark of a node with no health check while it collects facts, before you answer; the gate lets a new Linear task through when the call names the project by an id the config does not list
-
 ### skills-2026-12-21
 
 - **BREAKING — the skill names changed.** The 12-18 release said the names stay; this one changes them. `purpose-sync` is now `purpose-reconcile`, and building a first tree moved from `purpose-review` to the new `purpose-plant`. `purpose-sync` stays for this release as an alias that calls `purpose-reconcile`; the next release removes it. The summary line still starts with `purpose-sync:`, so scripts that count it keep working
@@ -144,8 +173,6 @@ Purposes, at any level, change only when you confirm them; the AI proposes imple
 - **herdr panel** (new) — `adapters/views/herdr/` shows the tree, today's tasks and decision cards inside the Herdr app, reading `view.cjs --json`. English and Traditional Chinese; `install.cjs --demo en|zh-TW` installs it with 8 sample projects. The panel itself only shows and never sends anything: another mod can add its own decision cards and handle their buttons through the shared keys `purpose-tree.cards` and `purpose-tree.requests` (see the herdr README, "Cards from other mods")
 - **purpose-reconcile** — `replaced.cjs`: when an implementation is replaced, each duty of the old one must map to a metric of the new one, or it is reported as `lost_measurement`; `done.cjs` finds the commits of finished tasks as evidence for `realized_by`
 - **purpose-review** — checks the nodes purpose-work marked as awaiting a check, and clears them after `--run-checks`; `--node <id>` reviews one node; `delete` is a recorded kind; the output carries `generated_at`
-- **Known issues** (to be fixed in a later release) — `review.cjs --run-checks` clears the awaiting-check mark of a node with no health check while it collects facts, before you answer; the Claude Code gate lets a new Linear task through when the tool names the project by a URL with an id suffix or by a UUID and `project_id` is not set
-
 ### skills-2026-12-18
 
 - **Renamed to Purpose Tree 🌳** — the project was Homunculus. Skill names stay `purpose-tree`, `purpose-sync`, `purpose-review`. Install with `npx skills add JavanC/purpose-tree`; the old `JavanC/Homunculus` address redirects. The npm package is `purpose-tree`. The old CLI (`bin/`, `core/`, `commands/`, `templates/`, the per-agent skills) left this repo; it stays on npm as `homunculus-code` and at the `legacy-cli-final` tag

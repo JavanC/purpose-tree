@@ -94,7 +94,9 @@ test('review output carries generated_at, so a saved copy (view.cjs --checks) ca
   r.write('purpose-tree.yaml', TREE); r.write('scripts/brief.js', '1');
   r.sh('add', '.'); r.sh('commit', '-qm', 'init');
   const before = Date.now() - 1000;
-  const t = Date.parse(r.run('--run-checks').generated_at);
+  const out = r.run('--run-checks');
+  assert.strictEqual(out.schema_version, 1, 'and the version of the file');
+  const t = Date.parse(out.generated_at);
   assert.ok(t >= before && t <= Date.now() + 1000, 'generated_at is the time of this run');
 });
 

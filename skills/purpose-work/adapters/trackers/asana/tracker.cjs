@@ -6,20 +6,21 @@
 // The purpose is a single-select custom field whose option names are node ids. field_gid and
 // options are only for the gate: a create call carries option gids, not names.
 const path = require('path');
-const { labelNode, token, getJson, MAX_PAGES } = require(path.join(__dirname, '..', 'common.cjs'));
+const { ConfigError, labelNode, token, getJson, MAX_PAGES } = require(path.join(__dirname, '..', 'common.cjs'));
 
 const API = 'https://app.asana.com/api/1.0';
 const FIELDS = 'name,completed,due_on,permalink_url,memberships.project.gid,memberships.section.name,tags.name,custom_fields.gid,custom_fields.name,custom_fields.enum_value.name';
 
 function settings(config) {
   const c = (config && config.asana) || {};
-  if (!c.project) throw new Error('purpose-tree.tracker.json: asana.project (the project gid) is required');
+  if (!c.project) throw new ConfigError('asana.project (the project gid) is required');
   return { project: String(c.project), field: c.field || 'Purpose', fieldGid: c.field_gid ? String(c.field_gid) : null, options: c.options || {},
     started: c.started_sections || [], waiting: c.waiting_tag || null, section: c };
 }
 
 function toTask(t, s) {
-  const f = (t.custom_fields || []).find((x) => x && (x.name === s.field || (s.fieldGid && x.gid === s.fieldGid)));
+  const fields = (t.custom_fields || []).filter(Boolean);
+  const f = fields.find((x) => s.fieldGid && x.gid === s.fieldGid) || fields.find((x) => x.name === s.field);
   const sectionName = ((t.memberships || []).find((m) => m.project && m.project.gid === s.project) || {}).section;
   const waiting = s.waiting && (t.tags || []).some((x) => x && x.name === s.waiting);
   const state = t.completed ? 'done' : waiting ? 'waiting' : sectionName && s.started.includes(sectionName.name) ? 'active' : 'idle';
@@ -44,12 +45,13 @@ async function snapshot({ config, fetch = globalThis.fetch, env = process.env, n
   throw new Error(`Asana: more than ${MAX_PAGES} pages; stopped`);
 }
 
-// For the gate: a tool call that creates tasks in the configured project → per task, the value of
-// the purpose field mapped to a node name (option gid via `options`, or the option name itself).
-// Anything else → null. Asana MCP servers name the tool create_tasks or create_task.
+const createTools = ['create_tasks', 'create_task']; // by Asana MCP server version
+
+// For the gate: a call of one of createTools that creates tasks in the configured project → per task, the value
+// of the purpose field mapped to a node name (option gid via `options`, or the option name itself).
+// Anything else → null.
 function createCall(toolName, input, config) {
-  const s = settings(config); // first: an incomplete config is reported, whatever the tool
-  if (!/^mcp__.+__(create_tasks|create_task)$/.test(toolName || '')) return null;
+  const s = settings(config);
   if (!input || typeof input !== 'object') return null;
   const list = Array.isArray(input.tasks) ? input.tasks : [input];
   const out = [];
@@ -65,4 +67,4 @@ function createCall(toolName, input, config) {
   return out.length ? out : null;
 }
 
-module.exports = { snapshot, createCall };
+module.exports = { snapshot, createTools, createCall };

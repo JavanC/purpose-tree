@@ -1,0 +1,31 @@
+name: tests
+
+# A pull request holds a stranger's code. So: never `pull_request_target`, a token that
+# can only read, and no secret. Publishing to npm is another workflow, with its own rights.
+on:
+  pull_request:
+    branches: [dev, main]
+  push:
+    branches: [dev, main]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    if: github.repository == 'JavanC/purpose-tree'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        node: ['18', '24'] # the oldest that package.json allows, and the one releases are published with
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ matrix.node }}
+          package-manager-cache: false
+      - run: node --test skills/*/tests/*.test.cjs

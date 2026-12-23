@@ -1,76 +1,8 @@
 // 目的樹面板的純邏輯（不 import herdr，方便 node --test）。
-// 面板讀的是 view.cjs --json（view-data.js 轉成這裡的 doc 形狀）；parseDoc 是原本私人格式（schema 1）的讀法，留著對照。
+// 面板讀的是 view.cjs --json，由 view-data.js 轉成這裡用的 doc。
+// 註解裡的「today」＝todayFromViews 的 items：所有專案的票攤平成一張表。
 import { nextWorkday, bucket } from "./today.js";
 import { W } from "./words.js";
-
-// 票卡在某人決定：needs_decision: true；舊 poller 用那個人的名字當欄位（needs_<名字>: true），同樣算。
-export const waitsOnPerson = (t) => t.needs_decision === true
-  || Object.keys(t).some((k) => /^needs_[a-z]+$/.test(k) && k !== "needs_review" && t[k] === true);
-
-// 讀檔＋驗證；回 { doc } 或 { err }（err 是給人看的一行）。
-export function parseDoc(text) {
-  if (text == null) return { err: W.noData };
-  let j;
-  try { j = JSON.parse(text); } catch { return { err: W.broken }; }
-  if (!j || j.schema !== 1 || !Array.isArray(j.nodes)) return { err: W.notView };
-  const nodes = new Map();
-  for (const n of j.nodes) {
-    if (!n || typeof n.id !== "string") continue;
-    nodes.set(n.id, {
-      id: n.id,
-      parent: typeof n.parent === "string" ? n.parent : null,
-      children: Array.isArray(n.children) ? n.children.filter((c) => typeof c === "string") : [],
-      purpose: String(n.purpose ?? ""),
-      status: n.status === "paused" || n.status === "planned" ? n.status : "active",
-      health: healthText(n.health_check),
-      tickets: tickets(n.tickets),
-      own: counts(n.own),
-      subtree: counts(n.subtree),
-    });
-  }
-  // children 只留存在、而且 parent 指回自己的節點（壞資料裡同一個子節點掛兩處時，以子節點的 parent 為準）
-  for (const n of nodes.values()) n.children = [...new Set(n.children)].filter((c) => nodes.get(c)?.parent === n.id);
-  if (nodes.size === 0) return { err: W.noNodes };
-  // 根＝沒有 parent（或 parent 不在樹上）的第一個節點
-  const root = [...nodes.values()].find((n) => !n.parent || !nodes.has(n.parent));
-  if (!root) return { err: W.oneRoot };
-  const r = j.needs_review ?? {};
-  return {
-    doc: {
-      project: String(j.project ?? ""), source: typeof j.source === "string" ? j.source : "", updated: String(j.updated ?? ""), nodes, root: root.id,
-      review: { unlabeled: tickets(r.unlabeled), unknown_node: tickets(r.unknown_node), new_purpose: tickets(r.new_purpose), mismatch: tickets(r.mismatch) },
-    },
-  };
-}
-
-function counts(c) {
-  const n = (v) => (Number.isFinite(v) && v > 0 ? Math.floor(v) : 0);
-  return { active: n(c?.active), todo: n(c?.todo) };
-}
-
-// 點票會交給 macOS `open`：只放行 Linear 的 https 網址，其他 scheme（file:、app 協定）一律不開
-export const safeUrl = (u) => (typeof u === "string" && /^https:\/\/linear\.app\/[^\s]*$/.test(u) ? u : "");
-
-function tickets(list) {
-  if (!Array.isArray(list)) return [];
-  return list.filter((t) => t && t.id != null).map((t) => ({
-    id: String(t.id), title: String(t.title ?? ""), url: safeUrl(t.url),
-    active: t.state_type === "started", state: String(t.state ?? ""),
-    node: typeof t.node === "string" ? t.node : "", proposal: typeof t.proposal === "string" ? t.proposal : "",
-    line: typeof t.line === "string" ? t.line : "", // mismatch：描述行寫的節點（node＝標籤的節點）
-    due: typeof t.due === "string" ? t.due : "", // YYYY-MM-DD；缺＝沒 due 或舊資料
-    needsDecision: waitsOnPerson(t), // 卡在某人決定：needs_decision，或舊 poller 的 needs_<名字>
-    done: t.state_type === "completed", // 今天完成的票（today-poll 寫進節點，不計入圓點數）：劃線列出
-  }));
-}
-
-// 健康檢查一行：有 command 給 command；manual 給「人工」；沒有回 ""。
-export function healthText(h) {
-  if (!h || typeof h !== "object") return "";
-  if (typeof h.command === "string" && h.command.trim()) return h.command.trim();
-  if (h.kind === "manual") return typeof h.fails_when === "string" && h.fails_when ? `人工：${h.fails_when}` : "人工";
-  return "";
-}
 
 // 圓點：total＝子樹進行中＋待做（畫在實心圓裡）；busy＝子樹有進行中（外圈轉動）。total 0 的整列變灰。
 export function dot(node) {
@@ -84,8 +16,8 @@ const total = (n) => n.subtree.active + n.subtree.todo;
 export const tabTicketCount = (scopedDocs) => scopedDocs.reduce((s, d) => s + (d?.nodes.get(d.root) ? dot(d.nodes.get(d.root)).total : 0), 0);
 
 // ───── 近期範圍與三個開關（round j／k）─────
-// 近期＝逾期、N+2 個工作日內到期（N＝今天，工作日算法同 today.js）、進行中、待決策（needs_decision 或有決策卡）、今天完成。
-// 其餘（含沒有 due 的 Todo／Backlog）＝「N+2 以後」。due 一律先 today.json 的 info(id).due、沒有才用票自己的（ticketDue，顏色、日期、排序同一順序）。
+// 近期＝逾期、N+2 個工作日內到期（N＝今天，工作日算法同 today.js）、進行中、待決策（waiting 或有決策卡）、今天完成。
+// 其餘（含沒有 due 的）＝「N+2 以後」。due 一律先 today 的 info(id).due、沒有才用票自己的（ticketDue，顏色、日期、排序同一順序）。
 export function isNear(tk, { today, info, hasCard }) {
   if (tk.done || tk.active || tk.needsDecision || hasCard(tk)) return true;
   const due = ticketDue(tk, info(tk.id));
@@ -159,12 +91,12 @@ export function ticketModeState(doc, opts) {
   return { ...minimalState(doc, opts), tkOpen: new Set([...doc.nodes.values()].filter((n) => n.tickets.length > 0).map((n) => n.id)) };
 }
 
-// 同一目的底下的票順序：未完成依 due 由近到遠（逾期自然在最前；沒 due 或不在 today.json 的排在有 due 之後；同 due 保持原順序），完成的最後。
-// info(id)＝today.json 的 item（{ due, done }）或 null。
+// 同一目的底下的票順序：未完成依 due 由近到遠（逾期自然在最前；沒 due 的排在有 due 之後；同 due 保持原順序），完成的最後。
+// info(id)＝today 裡那張票（{ due, done }）或 null。
 export function orderTickets(list, info) {
   const key = (t) => {
     const i = info(t.id);
-    const due = i?.due || t.due || ""; // today.json 的 due 優先，沒有才用樹資料票自己的 due（isNear 同一順序）
+    const due = i?.due || t.due || ""; // today 的 due 優先，沒有才用樹資料票自己的 due（isNear 同一順序）
     const done = Boolean(t.done || i?.done);
     return [done ? 2 : due ? 0 : 1, done || !due ? "" : due.slice(0, 10)];
   };
@@ -223,8 +155,8 @@ export const ticketSpinTone = (kind, paused) => (kind === "decide" ? "decide" : 
 // 狀態色：直接取主題 token，跟 herdr 左下角 agents 清單同一來源（workspace-chrome：working 用 t.working、「Needs you」用 t.blocked）。
 export const statusColors = (t) => ({ decide: t.blocked, working: t.working });
 
-// 票全名：票號在標題前面（沒標題就只有票號）
-export const ticketLabel = (tk, short) => [short?.get(tk.id) ?? tk.id, tk.title].filter(Boolean).join(" ");
+// 票全名：票號在標題前面（沒標題就只有票號）；cards 是還沒展開的決策卡，有編號的寫在最前面
+export const ticketLabel = (tk, short, cards = []) => [...cards.map((c) => c.id), short?.get(tk.id) ?? tk.id, tk.title].filter(Boolean).join(" ");
 
 // 長數字票號短號：<字母>-<15–19 位數字>（有些 tracker 的 id 是一長串數字）顯示成 <前兩字母大寫>-<末 4 碼>；
 // 同一份顯示資料裡末碼撞號的幾張一起加長到能區分。回 Map(原號 → 顯示號)，其他票號原樣。
@@ -409,10 +341,13 @@ export function parseNames(text) {
 // No open card is dropped. One with no task in a tree goes to orphans (slug → cards) when its project is known:
 // its task is in that project's review lists, it names the project, or a `fallback` name does (tried in order).
 // The rest are stray, except a card that asks not to be shown then (unplaced: "hide").
+// A card whose task is finished (the tree says so, or `doneToday(id)`) goes to orphans too: a finished task is not
+// drawn red, so nobody would find the card there.
 // names＝parseNames(config).
 const reviewIds = (doc) => new Set(Object.values(doc.review ?? {}).flat().map((t) => t.id));
-export function groupCards(cards, docs, short, names = new Map()) {
+export function groupCards(cards, docs, short, names = new Map(), doneToday = () => false) {
   const slugs = Object.keys(docs), ids = Object.fromEntries(slugs.map((s) => [s, ticketIds(docs[s])]));
+  const done = Object.fromEntries(slugs.map((s) => [s, new Set([...docs[s].nodes.values()].flatMap((n) => n.tickets.filter((t) => t.done).map((t) => t.id)))]));
   const rids = Object.fromEntries(slugs.map((s) => [s, reviewIds(docs[s])]));
   const allIds = new Set(slugs.flatMap((s) => [...ids[s], ...rids[s]]));
   const byTicket = new Map(), orphans = new Map(), stray = [];
@@ -428,7 +363,12 @@ export function groupCards(cards, docs, short, names = new Map()) {
       const s = pool.find((p) => ids[p].has(id));
       if (s) { hit = [s, id]; break; }
     }
-    if (hit) { push(byTicket, `${hit[0]}|${hit[1]}`, c); continue; }
+    if (hit) {
+      const [s, id] = hit;
+      if (done[s].has(id) || doneToday(id)) push(orphans, s, c);
+      else push(byTicket, `${s}|${id}`, c);
+      continue;
+    }
     const orphanOf = found.map((id) => pool.find((p) => rids[p].has(id))).find(Boolean)
       ?? slug ?? (c.fallback ?? []).map(slugOf).find(Boolean);
     if (orphanOf) push(orphans, orphanOf, c);
@@ -471,16 +411,22 @@ export const TICKET_MARK = { box: 12, dot: 6, ring: 12, spinner: "mods/workspace
 // 決策卡文字去重：卡片已掛在那張票底下，票上已顯示票號與標題。
 // 1) 「票號 ＋ 緊接的一段 ＋ 冒號」，那一段（正規化後）是票標題的一部分 → 整段連冒號拿掉；2) 其餘只拿掉跟所屬票相同的票號。
 // 冒號前那段不在票標題裡（是題目自己的話）就不動；別張票的號碼保留。
+// 括號裡只有票號就連括號拿掉；還有別的字（「CB-12 之後」）就整個括號保留，拿掉票號會變成殘句。
 export function dedupeTicket(text, ticketId = "", ticketTitle = "") {
   const s = String(text ?? "");
   if (!ticketId) return s;
   const id = ticketId.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   const bound = `(?<![\\w-])${id}(?![\\w-])`;
+  const OPEN = "[(（\\[【]", CLOSE = "[)）\\]】]", inside = "[^()（）\\[\\]【】]*";
+  const alone = `${OPEN}\\s*${id}\\s*${CLOSE}`;
   const title = nk(ticketTitle);
   const withTitle = ticketTitle
-    ? s.replace(new RegExp(`${bound}\\s*([^：:\\n]{3,60}?)[：:]\\s*`, "g"), (m, pre) => (nk(pre).length >= 3 && title.includes(nk(pre)) ? "" : m))
+    ? s.replace(new RegExp(`(?:${alone}|${bound})\\s*([^：:\\n]{3,60}?)[：:]\\s*`, "g"), (m, pre) => (nk(pre).length >= 3 && title.includes(nk(pre)) ? "" : m))
     : s;
-  return withTitle.replace(new RegExp(`${bound}\\s*`, "g"), "").trim();
+  return withTitle
+    .replace(new RegExp(`\\s*${alone}(\\s*)`, "g"), (m, after) => (after ? " " : ""))
+    .replace(new RegExp(`${OPEN}${inside}${CLOSE}|${bound}\\s*`, "g"), (m) => (/^[(（[【]/.test(m) ? m : ""))
+    .trim();
 }
 // 卡片標題：「編號 問題」（沒有編號就只有問題），問題裡跟所屬票重複的票號拿掉
 export function cardTitle(c, ticketId = "", ticketTitle = "") {
@@ -519,7 +465,7 @@ export const viewLabel = (key, on) => W.views[key][on ? "on" : "off"]; // 字在
 // 「展開」開＝含票狀態（有票的目的自動列出票），關＝折疊；empty 對應「全樹」。
 export const viewState = (doc, v) => (v.tickets ? ticketModeState(doc, { showEmpty: v.empty }) : minimalState(doc, { showEmpty: v.empty }));
 
-// 票的 due 一律先 today.json、沒有才用票自己的（isNear、顏色、日期、排序共用）。
+// 票的 due 一律先 today、沒有才用票自己的（isNear、顏色、日期、排序共用）。
 export const ticketDue = (tk, ti) => (ti?.due || tk.due || "").slice(0, 10);
 // 顏色分級（同 today.bucket）：0 逾期、1 今天、2 下一工作天、3 下下工作天、4 其他；沒 due 與完成＝4（灰）。
 export function ticketBucket(tk, ti, today) {
@@ -689,8 +635,25 @@ export function firstTabCard(group, projects, docOf, order = (l) => l) {
   return loose ? { card: loose.key } : null;
 }
 
+// Every place that reddens project p, in the order clicks on its name walk them: the tasks with a card as drawn from
+// the top ({ node, ticket }), then its cards in the loose list ({ card: key }). doc is null when its file is unreadable.
+export function projectCards(group, p, doc, order = (l) => l) {
+  const rows = doc ? visibleRows(doc, new Set(), new Set(), null, { tkOpen: new Set(doc.nodes.keys()), order }) : [];
+  const tree = new Map();
+  for (const r of rows) {
+    if (r.kind !== "ticket" || tree.has(r.ticket.id) || !group.byTicket.has(`${p}|${r.ticket.id}`)) continue;
+    tree.set(r.ticket.id, { node: r.node.id, ticket: r.ticket.id });
+  }
+  return [...tree.values(), ...(group.orphans.get(p) ?? []).map((c) => ({ card: c.key }))];
+}
+// The stop after the current selection; null after the last one (deselect); the first when the selection is elsewhere.
+export function nextStop(stops, sel, looseSel) {
+  const i = stops.findIndex((s) => (s.card ? s.card === looseSel : s.ticket === sel?.ticket));
+  return i < 0 ? stops[0] ?? null : stops[i + 1] ?? null;
+}
+
 // ───── 點紅字專案自動選第一張紅字票 ─────
-// 紅字票：未完成（樹或 today.json 任一標完成就算）且（needs_decision 或有決策卡）。main.js ticketTone 也用它
+// 紅字票：未完成（樹或 today 任一標完成就算）且（waiting 或有決策卡）。main.js ticketTone 也用它
 export const decideTicket = (tk, ti, hasCard) => !(tk.done || ti?.done) && Boolean(tk.needsDecision || hasCard);
 // 只有點「還沒展開、而且紅字或轉圈中（有 agent 活著在做）」的專案才自動挑票；已展開或兩者皆非照舊
 export const autoPick = ({ wasOpen, flagged, busy = false }) => !wasOpen && Boolean(flagged || busy);

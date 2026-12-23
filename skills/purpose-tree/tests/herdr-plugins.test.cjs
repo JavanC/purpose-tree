@@ -9,7 +9,8 @@ const fs = require('fs');
 const path = require('path');
 
 const HERDR = path.join(__dirname, '..', 'adapters', 'views', 'herdr');
-const mod = (f) => import(path.join(HERDR, f));
+const PANEL = path.join(HERDR, 'mods', 'purpose-tree');
+const mod = (f) => import(path.join(PANEL, f));
 const { FILES } = require(path.join(HERDR, 'install.cjs'));
 
 const NOW = 1_000_000_000;
@@ -135,16 +136,23 @@ test('cards hang on tasks by their ticket field first, then by task ids in their
   assert.deepStrictEqual([...g.orphans].map(([k, cs]) => [k, cs.map((c) => c.key)]), [['cabin', ['p:3']]]);
   assert.strictEqual(L.cardTitle({ id: 'D1', title: 'CB-12 Ship it: which way?' }, 'CB-12', 'Ship it now'), 'D1 which way?', 'the task id and its title are not repeated');
   assert.strictEqual(L.cardTitle({ id: '', title: 'Pick one' }), 'Pick one', 'no id: the title alone');
+  // The task's id in brackets: the brackets go with it, unless they hold more than the id.
+  for (const [title, want] of [
+    ['Ship it (CB-12)', 'Ship it'], ['Ship it (CB-12) now?', 'Ship it now?'], ['Ship it (CB-12): how?', 'Ship it: how?'],
+    ['要不要上線（CB-12）？', '要不要上線？'], ['[CB-12] Which way?', 'Which way?'], ['【CB-12】哪一個', '哪一個'],
+    ['[CB-12] Ship it: which way?', 'which way?'],
+    ['Keep it (after CB-12)?', 'Keep it (after CB-12)?'], ['Order (CB-12, CB-15)', 'Order (CB-12, CB-15)'], ['Ship it (CB-15)', 'Ship it (CB-15)'],
+  ]) assert.strictEqual(L.cardTitle({ id: '', title }, 'CB-12', 'Ship it now'), want, title);
 });
 
 test('the panel runs no command of its own and sends nothing: no hc, no terminals, exec only for ls and open', () => {
-  const src = fs.readFileSync(path.join(HERDR, 'main.js'), 'utf8');
+  const src = fs.readFileSync(path.join(PANEL, 'main.js'), 'utf8');
   const herdrImport = /import \{([^}]*)\} from "herdr"/.exec(src)[1].split(',').map((s) => s.trim());
   for (const name of ['hc', 'terminals', 'agents']) assert.ok(!herdrImport.includes(name), `main.js does not import ${name}`);
   assert.deepStrictEqual([...new Set([...src.matchAll(/\bexec\("([^"]+)"/g)].map((m) => m[1]))].sort(), ['ls', 'open']);
   assert.strictEqual([...src.matchAll(/\bexec\(/g)].length, [...src.matchAll(/\bexec\("(ls|open)"/g)].length, 'every exec names its program');
   for (const f of ['parse.js', 'sources.js', 'filter.js']) {
-    assert.ok(!fs.existsSync(path.join(HERDR, f)), `${f} is not in the public panel`);
+    assert.ok(!fs.existsSync(path.join(PANEL, f)), `${f} is not in the public panel`);
     assert.ok(!FILES.includes(f), `install.cjs does not copy ${f}`);
   }
   assert.ok(FILES.includes('plugins.js'), 'install.cjs copies plugins.js');

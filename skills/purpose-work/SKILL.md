@@ -1,6 +1,8 @@
 ---
 name: purpose-work
 description: Before building something new, tie the idea to a purpose in the project's purpose tree, write its three cells (purpose, who/when/trigger, how to verify) and run a pre-mortem. Use when a human says "I want to build/add/change X" or a lead hands over an idea in a project that has purpose-tree.yaml. Also binds tasks to the chosen node and records done work.
+metadata:
+  version: "1.0.0"
 ---
 
 Load the [purpose-tree](../purpose-tree/SKILL.md) skill first; this skill uses its method and scripts.
@@ -15,8 +17,10 @@ node <purpose-tree>/scripts/locate.cjs
 ```
 
 - exit 0: the path is printed; go on.
-- exit 2: reply one line, "這個專案還沒有目的樹，先 /pt-plant", and stop.
-- exit 4: write nothing (no tree, no pending, no work file). Reply "purpose-tree.yaml 解析不了：<error>，先修好再來（validate.cjs）" and stop.
+- exit 2: say in one line that this project has no purpose tree yet and `/pt-plant` comes first, and stop.
+- exit 4: write nothing (no tree, no pending, no work file). Say that purpose-tree.yaml cannot be read, with the error, and must be fixed first (`validate.cjs`), and stop.
+
+The scripts print English. Whatever you show the human goes in the human's language.
 
 ## Step 2 — Pick the purpose
 
@@ -29,7 +33,7 @@ or unrelated nodes (none fit = draft below). The human picks one. `candidates` h
   pending block to the lead. Build nothing.
 - **No candidate fits**: draft a new purpose (why, not how) and a parent node, then
   ```bash
-  echo '{"items":[{"kind":"draft","slug":"retry_safely","parent":"in_project","text":"登入失敗時安全地重試"}]}' \
+  echo '{"items":[{"kind":"draft","slug":"retry_safely","parent":"in_project","text":"A failed login is retried without locking the account."}]}' \
     | node <purpose-tree>/scripts/pending.cjs --source work
   ```
   The draft stays in `purpose-tree.pending.yaml` until `purpose-review` promotes it. Never write
@@ -94,7 +98,7 @@ node <this-skill>/scripts/tasks.cjs rebind --from draft:<slug> --to <node id>
 
 - **bind** right after you create a task: it joins that intake's `tasks`, so it is tied to the intake's `chose` (a node, or a draft that is in pending). An unknown intake, a task already bound, or a `chose` that is no longer in the tree is rejected (exit 1).
 - **Commits carry the task**: end every commit message of the task with a trailer line `Purpose-Task: <task id>` (e.g. `Purpose-Task: T-12`). `purpose-reconcile` finds the commits only through it. A branch for unmerged work starts with the task id (`T-12-login-retry`).
-- **done** when the task is finished: writes `done` (task, node, date) and `awaiting_check` (node, since). `purpose-review --run-checks` runs the node's check and clears `awaiting_check`; `purpose-reconcile` reads `done` and clears it once a human answered. A task bound to a draft cannot be done: rebind first. A second `done` of the same task is rejected while its `done` entry is still in the file; once `purpose-reconcile` cleared it, the task counts as new work.
+- **done** when the task is finished: writes `done` (task, node, date) and `awaiting_check` (node, since). `purpose-review --run-checks` runs the node's check and clears `awaiting_check` (a node with no check keeps it until the human answers); `purpose-reconcile` reads `done` and clears it once a human answered. A task bound to a draft cannot be done: rebind first. A second `done` of the same task is rejected while its `done` entry is still in the file; once `purpose-reconcile` cleared it, the task counts as new work.
 - **rebind** after `purpose-review` promotes a draft (or the human picks another node): moves every intake whose `chose` is `--from` to `--to`, which must be a node in the tree. Nothing bound to `--from`, or a `--to` that is not in the tree, is rejected and the file stays as it was.
 
 Exit codes: 0 written, 1 bad input, 2 no tree, 4 tree unparseable (write nothing).

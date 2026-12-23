@@ -1,6 +1,6 @@
 'use strict';
 // Run: node --test skills/purpose-work/tests/adapters.test.cjs
-// Trackers (local, linear, asana) write one task snapshot shape (purpose-tree/references/contract.md);
+// Trackers (each folder under adapters/trackers) write one task snapshot shape (purpose-tree/references/contract.md);
 // the cli view reads it; the claude-code gate blocks a new task without a purpose label.
 // Linear and Asana are faked at fetch(): no network, no token leaves the test.
 const test = require('node:test');
@@ -120,9 +120,9 @@ test('local: tasks bound in the work file are the snapshot; a draft binding has 
 // ---- the contract, for every tracker --------------------------------------------------------
 test('contract: every tracker folder has a tracker.cjs with snapshot(); the herdr view has a README and its panel', () => {
   const kinds = fs.readdirSync(TRACKERS).filter((d) => fs.statSync(path.join(TRACKERS, d)).isDirectory()).sort();
-  assert.deepStrictEqual(kinds, ['asana', 'linear', 'local']);
+  assert.ok(kinds.length > 1, 'control: the folders are found');
   for (const k of kinds) assert.strictEqual(typeof tracker(k).snapshot, 'function', k);
-  for (const f of ['README.md', 'main.js', 'mod.json']) assert.ok(fs.existsSync(path.join(SK, 'purpose-tree', 'adapters', 'views', 'herdr', f)), f);
+  for (const f of ['README.md', 'mods/purpose-tree/main.js', 'mods/purpose-tree/mod.json']) assert.ok(fs.existsSync(path.join(SK, 'purpose-tree', 'adapters', 'views', 'herdr', f)), f);
   assert.ok(fs.existsSync(path.join(SK, 'purpose-tree', 'references', 'contract.md')));
 });
 
@@ -164,10 +164,35 @@ test('gate (linear): every name a Linear server gives its create tool is guarded
   assert.strictEqual(gate(dir, { tool_name: 'mcp__linear__UpdateIssue', tool_input: { id: 'B-1', project: 'Bookshelf' } }).status, 0);
 });
 
+const ID = (c) => `${String(c).repeat(8)}-1111-4111-8111-111111111111`;
+test('gate (linear): a project given by an id, with no id of ours in the config, cannot be told apart: blocked, naming the setting; with our id listed, other ids pass', () => {
+  const unlisted = repo({ config: LINEAR });
+  for (const project of [{ id: ID(1) }, { id: 'any-form' }, ID(1), `https://linear.app/acme/project/${ID(1)}`]) {
+    const r = gate(unlisted, linCreate({ project }));
+    assert.strictEqual(r.status, 2, JSON.stringify(project));
+    assert.match(r.stderr, /linear\.project_id/);
+  }
+  assert.strictEqual(gate(unlisted, linCreate({ project: 'Other' })).status, 0, 'a name is enough to tell');
+  assert.strictEqual(gate(unlisted, linCreate({ id: 'B-1', project: ID(1) })).status, 0, 'an update');
+  for (const ids of [{ project_id: ID(2) }, { aliases: [ID(2)] }]) {
+    const listed = repo({ config: { tracker: 'linear', linear: { ...LINEAR.linear, ...ids } } });
+    assert.strictEqual(gate(listed, linCreate({ project: { id: ID(1) } })).status, 0, 'another project');
+    assert.strictEqual(gate(listed, linCreate({ project: { id: ID(2) } })).status, 2, 'ours');
+  }
+});
+
+test('gate (linear): servers that call the fields projectId and labelIds are read too', () => {
+  const dir = repo({ config: { tracker: 'linear', linear: { ...LINEAR.linear, project_id: ID(1), labels: { [ID(3)]: 'search_works' } } } });
+  const call = (input) => gate(dir, { tool_name: 'mcp__linear__create_issue', tool_input: { title: 'x', ...input } });
+  assert.strictEqual(call({ projectId: ID(1) }).status, 2);
+  assert.strictEqual(call({ projectId: ID(1), labelIds: [ID(3)] }).status, 0);
+  assert.strictEqual(call({ projectId: ID(2) }).status, 0);
+});
+
 test('gate (linear): project and labels given as objects ({name} or {id}) are read; ids go through aliases and labels in the config', () => {
-  const dir = repo({ config: { tracker: 'linear', linear: { ...LINEAR.linear, aliases: ['P-uuid-1', 'Old Shelf'], labels: { 'L-uuid-1': 'search_works', 'L-uuid-2': 'gone_node' } } } });
+  const dir = repo({ config: { tracker: 'linear', linear: { ...LINEAR.linear, aliases: [ID('a'), 'Old Shelf'], labels: { 'L-uuid-1': 'search_works', 'L-uuid-2': 'gone_node' } } } });
   const call = (input) => gate(dir, { tool_name: 'mcp__linear__CreateIssue', tool_input: { title: 'x', ...input } });
-  for (const project of [{ id: 'P-uuid-1' }, { id: 'p-UUID-1' }, { name: 'bookshelf' }, { name: 'Old Shelf' }, 'old shelf']) {
+  for (const project of [{ id: ID('a') }, { id: ID('a').toUpperCase() }, { name: 'bookshelf' }, { name: 'Old Shelf' }, 'old shelf']) {
     const none = call({ project });
     assert.strictEqual(none.status, 2, JSON.stringify(project));
     assert.match(none.stderr, /serves no purpose/);
@@ -175,11 +200,11 @@ test('gate (linear): project and labels given as objects ({name} or {id}) are re
       assert.strictEqual(call({ project, labels: [{ id: 'other' }, label] }).status, 0, JSON.stringify(label));
     }
   }
-  assert.strictEqual(call({ project: { id: 'P-uuid-1' }, labels: [{ id: 'L-uuid-2' }] }).status, 2, 'an id mapped to a node not in the tree');
-  const unknown = call({ project: { id: 'P-uuid-1' }, labels: [{ id: 'L-uuid-9' }] });
+  assert.strictEqual(call({ project: { id: ID('a') }, labels: [{ id: 'L-uuid-2' }] }).status, 2, 'an id mapped to a node not in the tree');
+  const unknown = call({ project: { id: ID('a') }, labels: [{ id: 'L-uuid-9' }] });
   assert.strictEqual(unknown.status, 2);
   assert.match(unknown.stderr, /linear\.labels/, 'says where to map a label id');
-  assert.strictEqual(call({ project: { id: 'P-uuid-2' } }).status, 0, 'another project');
+  assert.strictEqual(call({ project: { id: ID('b') } }).status, 0, 'another project');
   assert.strictEqual(call({}).status, 0, 'no project');
 });
 
@@ -222,7 +247,7 @@ test('gate (linear): updates, other projects, other tools, no tracker config and
 test('gate: a create call in a repo whose tracker config is broken or incomplete is blocked with the reason; other tools still pass', () => {
   for (const config of ['{not json', { tracker: 'linear' }, { tracker: 'asana', asana: {} }, { tracker: 'nope' }]) {
     const dir = repo({ config });
-    const r = gate(dir, linCreate({ labels: ['search_works'] }));
+    const r = gate(dir, config.tracker === 'asana' ? { tool_name: 'mcp__asana__create_task', tool_input: {} } : linCreate({ labels: ['search_works'] }));
     assert.strictEqual(r.status, 2, JSON.stringify(config));
     assert.match(r.stderr, /purpose-tree\.tracker\.json/);
     assert.strictEqual(gate(dir, { tool_name: 'Bash', tool_input: { command: 'ls' } }).status, 0);
@@ -293,6 +318,16 @@ test('gate --config: a call is checked against the tree of the project it create
   assert.strictEqual(tasks({ project_id: '111', name: 'a' }), 2);
   assert.strictEqual(tasks({ project_id: '111', name: 'a', custom_fields: { Purpose: 'search_works' } }, { project_id: '222', name: 'b' }), 0);
   assert.strictEqual(gateWith(file, elsewhere, { tool_name: 'Bash', tool_input: { command: 'ls' } }).status, 0);
+});
+
+test('gate --config: an entry that lists no id blocks an id only when no other entry has it', () => {
+  const [shop, blog] = [repo(), repo()];
+  const file = shared([entry(shop, 'Shop'), { tree: blog, tracker: 'linear', linear: { project: 'Blog', project_id: ID(1) } }]);
+  const call = (id) => gateWith(file, os.tmpdir(), linCreate({ project: { id }, labels: ['search_works'] }));
+  assert.strictEqual(call(ID(1)).status, 0, 'the second entry has it');
+  const r = call(ID(2));
+  assert.strictEqual(r.status, 2);
+  assert.match(r.stderr, /projects\[0\].*linear\.project_id/);
 });
 
 test('gate --config: ~ in tree is the home folder; a relative tree starts at the config file', () => {
@@ -387,4 +422,236 @@ test('gate (asana): each created task in the project needs the purpose field set
   assert.strictEqual(call([{ name: 'a', custom_fields: { F1: 'reading_list' } }]).status, 0, 'the option name works too');
   assert.strictEqual(call([{ name: 'a', custom_fields: { F1: 'O1' } }, { name: 'b' }]).status, 2, 'every task');
   assert.strictEqual(call([{ name: 'a', project_id: '999' }]).status, 0);
+});
+
+// ---- a tracker someone else adds: one new folder, no change to the code around it ----------------
+const FAKE = `'use strict';
+const path = require('path');
+const { ConfigError } = require(path.join(__dirname, '..', 'common.cjs'));
+const settings = (config) => { const c = config['my-tool2'] || {}; if (!c.board) throw new ConfigError('my-tool2.board is required'); return c; };
+module.exports = {
+  createTools: ['makeTicket'],
+  // its labels are one flat list, so the tree's node ids say which one is the purpose
+  async snapshot({ config, nodes }) { settings(config); return { updated: new Date().toISOString(), source: 'my-tool2', tasks: [{ id: 'M-1', node: ['urgent', 'search_works'].find((l) => nodes.includes(l)), state: 'blocked' }] }; },
+  createCall(tool, input, config) {
+    const c = settings(config);
+    return input.board === c.board ? [{ task: 0, name: input.title, labels: input.tags || [], where: 'my-tool2 board ' + c.board, how: 'add a tag' }] : null;
+  },
+};
+`;
+
+// A copy of the skills with one more tracker folder in it.
+function withTracker(t, source) {
+  const skills = fs.mkdtempSync(path.join(os.tmpdir(), 'purpose-skills-'));
+  t.after(() => fs.rmSync(skills, { recursive: true, force: true }));
+  fs.cpSync(SK, skills, { recursive: true });
+  const folder = path.join(skills, 'purpose-work', 'adapters', 'trackers', 'my-tool2');
+  fs.mkdirSync(folder);
+  fs.writeFileSync(path.join(folder, 'tracker.cjs'), source);
+  return { skills, folder };
+}
+
+test('snapshot.cjs gives a tracker everything the contract lists, so one with no defaults of its own works', (t) => {
+  const { skills } = withTracker(t, `module.exports = { async snapshot({ root, config, nodes, env, fetch, now }) {
+    const seen = [typeof root, typeof config, Array.isArray(nodes), typeof env, typeof fetch, now instanceof Date].join();
+    return { updated: now.toISOString(), source: 'my-tool2', tasks: [{ id: seen, state: 'idle' }] };
+  } };`);
+  const r = run(path.join(skills, 'purpose-work', 'scripts', 'snapshot.cjs'), [], { cwd: repo({ config: { tracker: 'my-tool2' } }) });
+  assert.strictEqual(r.status, 0, r.stderr);
+  assert.strictEqual(JSON.parse(r.stdout).tasks[0].id, 'string,object,true,object,function,true');
+});
+
+test('schema_version: snapshot.cjs writes it; missing is 1; a later one is read, with a warning; one that is no version is refused', () => {
+  const r = run(SNAPSHOT, [], { cwd: repo({ config: { tracker: 'local' } }) });
+  assert.strictEqual(JSON.parse(r.stdout).schema_version, 1, r.stderr);
+  const doc = (v) => ({ ...(v === undefined ? {} : { schema_version: v }), updated: NOW.toISOString(), tasks: [{ id: 'T-1', state: 'active', later_field: 1 }] });
+  const said = (v) => { const w = []; assert.strictEqual(validateSnapshot(doc(v), w).length, 1); return w; };
+  assert.deepStrictEqual([said(undefined), said(1)], [[], []]);
+  assert.match(said(2).join('\n'), /schema_version 2 .*update the skills/);
+  for (const bad of ['1', 0, 1.5, null]) assert.throws(() => validateSnapshot(doc(bad), []), /schema_version/, String(bad));
+});
+
+test('a new tracker whose setup creates something: /pt-plant shows it, and makes it', (t) => {
+  const { skills, folder } = withTracker(t, FAKE);
+  const made = path.join(folder, 'made');
+  fs.writeFileSync(path.join(folder, 'setup.cjs'), `const fs = require('fs');
+module.exports = { keyEnv: () => 'MY_TOOL2_KEY', describe: (c) => c.node,
+  plan: async ({ config, nodes }) => ({ config: { ...config, tracker: 'my-tool2', 'my-tool2': { board: 'B1' } }, where: 'My tool', create: fs.existsSync(${JSON.stringify(made)}) ? [] : nodes.map((node) => ({ node })) }),
+  apply: async ({ plan }) => { fs.writeFileSync(${JSON.stringify(made)}, plan.create.map((c) => c.node).join()); return { config: plan.config, created: plan.create }; } };`);
+  const env = { ...process.env, MY_TOOL2_KEY: 'k', HOME: fs.mkdtempSync(path.join(os.tmpdir(), 'purpose-home-')) };
+  const dir = repo();
+  const setup = (...a) => {
+    const r = run(path.join(skills, 'purpose-plant', 'scripts', 'setup.cjs'), [...a, '--tracker', 'my-tool2', '--no-gate', '--no-panel'], { cwd: dir, env });
+    assert.strictEqual(r.status, 0, r.stderr);
+    return JSON.parse(r.stdout);
+  };
+  const plan = setup('plan');
+  assert.deepStrictEqual(plan.changes.find((c) => c.create).create, ['root', 'search_works', 'reading_list'], 'control: shown');
+  const { report } = setup('apply', '--plan', plan.id);
+  assert.strictEqual(fs.existsSync(made) && fs.readFileSync(made, 'utf8'), 'root,search_works,reading_list', JSON.stringify(report));
+  assert.strictEqual(report.find((s) => s.step === 'labels').state, 'set_up');
+});
+
+// ---- a Linear sub-issue takes its parent's project -------------------------------------------------
+const PARENTS = [{ parent: { id: ID(7) } }, { parent: 'B-7' }, { parentId: 'B-7' }];
+const sub = (input) => ({ tool_name: 'mcp__linear__save_issue', tool_input: { title: 'x', ...input } });
+
+test('gate (linear): a sub-issue that names no project needs a purpose, or the name of its project', () => {
+  const dir = repo({ config: LINEAR });
+  for (const p of PARENTS) {
+    const no = gate(dir, sub(p));
+    assert.strictEqual(no.status, 2, JSON.stringify(p));
+    assert.match(no.stderr, /Bookshelf.*parent.*name that project/s);
+    assert.strictEqual(gate(dir, sub({ ...p, labels: ['search_works'] })).status, 0, 'with a purpose');
+    assert.strictEqual(gate(dir, sub({ ...p, project: 'Other' })).status, 0, 'in another project, and it says so');
+    assert.strictEqual(gate(dir, sub({ ...p, project: 'Bookshelf' })).status, 2, 'in this project');
+    assert.strictEqual(gate(dir, sub({ ...p, id: 'B-9' })).status, 0, 'an update');
+  }
+  assert.strictEqual(gate(dir, sub({})).status, 0, 'no parent and no project: in no project');
+});
+
+test('gate --config: a sub-issue that names no project passes with a purpose of any listed project, and is refused with one message', () => {
+  const [shop, blog] = [repo(), repo()];
+  fs.writeFileSync(path.join(blog, 'purpose-tree.yaml'), TREE.replace(/search_works/g, 'posts_found'));
+  const file = shared([entry(shop, 'Shop'), entry(blog, 'Blog')]);
+  const call = (labels, cwd = os.tmpdir()) => gateWith(file, cwd, sub({ parentId: 'B-7', labels }));
+  assert.strictEqual(call(['search_works']).status, 0, 'the first project');
+  assert.strictEqual(call(['posts_found']).status, 0, 'the second project');
+  const own = repo({ config: LINEAR });
+  fs.writeFileSync(path.join(own, 'purpose-tree.yaml'), TREE.replace(/search_works/g, 'own_node'));
+  assert.strictEqual(call(['own_node'], own).status, 0, 'the project of the repo the agent works in');
+  for (const cwd of [os.tmpdir(), own]) {
+    const no = call([], cwd);
+    assert.strictEqual(no.status, 2);
+    assert.strictEqual(no.stderr.match(/serves no purpose/g).length, 1, no.stderr);
+  }
+  fs.writeFileSync(path.join(own, 'purpose-tree.tracker.json'), '{');
+  const no = call([], own);
+  assert.strictEqual(no.status, 2);
+  assert.match(no.stderr, /does not parse/);
+  assert.doesNotMatch(no.stderr, /serves no purpose/, 'the broken config is the one thing to fix first');
+});
+
+test('gate --config: one call that creates several tasks is judged task by task, whatever the tool calls its list', (t) => {
+  const { skills } = withTracker(t, `const { ConfigError } = require('../common.cjs');
+module.exports = { snapshot() {}, createTools: ['makeTickets'],
+  createCall(tool, input, config) {
+    const { board } = config['my-tool2'] || {};
+    if (!board) throw new ConfigError('my-tool2.board is required');
+    return input.items.map((x, task) => ({ task, name: x.title, labels: x.tags || [], unsure: !x.board, where: 'board ' + board, how: 'add a tag', board: x.board })).filter((x) => x.unsure || x.board === board);
+  } };`);
+  const on = (tree, board) => ({ tree, tracker: 'my-tool2', 'my-tool2': { board } });
+  const [shop, own] = [repo(), repo({ config: on(undefined, 'B2') })];
+  const file = shared([on(shop, 'B1')]);
+  const call = (cwd, ...items) => run(path.join(skills, 'purpose-work', 'adapters', 'gates', 'claude-code', 'gate.cjs'), ['--config', file],
+    { input: JSON.stringify({ cwd, tool_name: 'mcp__x__makeTickets', tool_input: { items } }) });
+  const good = { title: 'good', board: 'B1', tags: ['search_works'] };
+  assert.strictEqual(call(os.tmpdir(), good, { ...good, board: undefined }).status, 0, 'control: both have a purpose');
+  const no = call(os.tmpdir(), good, { title: 'maybe ours' });
+  assert.strictEqual(no.status, 2, 'the second names neither a purpose nor a board');
+  assert.strictEqual(no.stderr.match(/serves no purpose/g).length, 1, no.stderr);
+  assert.strictEqual(call(own, good, { title: 'in the own board', board: 'B2' }).status, 2, "the rest goes by the repo's own config");
+  assert.strictEqual(call(own, good, { title: 'in the own board', board: 'B2', tags: ['search_works'] }).status, 0);
+  fs.writeFileSync(path.join(own, 'purpose-tree.tracker.json'), '{');
+  assert.strictEqual(call(own, good).status, 0, 'a broken config of the repo says nothing about a call the shared file decided');
+});
+
+test('contract: every tracker declares the tools it guards, under a name the config can use, and reports a config error as one', () => {
+  const { KINDS, ConfigError } = require(path.join(TRACKERS, 'common.cjs'));
+  const folders = fs.readdirSync(TRACKERS).filter((d) => fs.statSync(path.join(TRACKERS, d)).isDirectory()).sort();
+  assert.deepStrictEqual(KINDS, folders, 'a folder name of a-z, 0-9 and -, with a tracker.cjs in it');
+  for (const k of KINDS) {
+    const { createCall, createTools } = tracker(k);
+    assert.strictEqual(typeof createCall === 'function', Array.isArray(createTools) && createTools.length > 0, `${k}: createCall and createTools come together`);
+    for (const name of createTools || []) assert.match(name, /^[\w-]+$/, k);
+    if (createCall) assert.throws(() => createCall(`mcp__x__${createTools[0]}`, {}, { tracker: k }), ConfigError, k);
+  }
+});
+
+test('a new tracker folder is set up by setup.cjs, guarded by the hook and read by snapshot.cjs, with no other file changed', (t) => {
+  const skills = fs.mkdtempSync(path.join(os.tmpdir(), 'purpose-skills-'));
+  t.after(() => fs.rmSync(skills, { recursive: true, force: true }));
+  fs.cpSync(SK, skills, { recursive: true });
+  const folder = path.join(skills, 'purpose-work', 'adapters', 'trackers', 'my-tool2');
+  fs.mkdirSync(folder);
+  fs.writeFileSync(path.join(folder, 'tracker.cjs'), FAKE);
+
+  const env = { ...process.env, HOME: fs.mkdtempSync(path.join(os.tmpdir(), 'purpose-home-')) };
+  const dir = repo({ config: { tracker: 'my-tool2', 'my-tool2': { board: 'B1' } } });
+  const setup = (...a) => {
+    const r = run(path.join(skills, 'purpose-plant', 'scripts', 'setup.cjs'), a, { cwd: dir, env });
+    assert.strictEqual(r.status, 0, r.stderr);
+    return JSON.parse(r.stdout);
+  };
+  const { id } = setup('plan', '--gate', '--no-panel');
+  const row = setup('apply', '--gate', '--no-panel', '--plan', id).report.find((s) => s.step === 'gate');
+  assert.strictEqual(row.state, 'set_up', JSON.stringify(row));
+  assert.match(row.check.result, /not tried/, 'no sample call to try it with: say so');
+
+  const [group] = JSON.parse(fs.readFileSync(path.join(dir, '.claude', 'settings.json'), 'utf8')).hooks.PreToolUse;
+  const tool = 'mcp__board__makeTicket';
+  assert.match(tool, new RegExp(`^(?:${group.matcher})$`));
+  const call = (input) => spawnSync('sh', ['-c', group.hooks[0].command], { encoding: 'utf8', env: { ...env, CLAUDE_PROJECT_DIR: dir }, input: JSON.stringify({ cwd: dir, tool_name: tool, tool_input: input }) });
+  const no = call({ board: 'B1', title: 'a' });
+  assert.strictEqual(no.status, 2, no.stderr);
+  assert.match(no.stderr, /my-tool2 board B1/);
+  assert.strictEqual(call({ board: 'B1', title: 'a', tags: ['search_works'] }).status, 0);
+  assert.strictEqual(call({ board: 'B2', title: 'a' }).status, 0);
+
+  const snap = () => run(path.join(skills, 'purpose-work', 'scripts', 'snapshot.cjs'), [], { cwd: dir, env });
+  assert.strictEqual(snap().status, 0, snap().stderr);
+  assert.strictEqual(JSON.parse(snap().stdout).tasks[0].node, 'search_works');
+  assert.match(snap().stderr, /M-1.*"blocked".*idle/);
+
+  fs.writeFileSync(path.join(dir, 'purpose-tree.tracker.json'), '{"tracker":"my-tool2"}');
+  const bad = call({ title: 'a' });
+  assert.strictEqual(bad.status, 2);
+  assert.match(bad.stderr, /purpose-tree\.tracker\.json: my-tool2\.board is required\. Fix it/);
+  assert.match(snap().stderr, /^purpose-tree\.tracker\.json: my-tool2\.board is required$/m);
+});
+
+test('the setup of a new tracker gets a config object in a project that has none, and prints no "undefined" when it leaves nothing to do', (t) => {
+  const skills = fs.mkdtempSync(path.join(os.tmpdir(), 'purpose-skills-'));
+  t.after(() => fs.rmSync(skills, { recursive: true, force: true }));
+  fs.cpSync(SK, skills, { recursive: true });
+  const folder = path.join(skills, 'purpose-work', 'adapters', 'trackers', 'my-tool2');
+  fs.mkdirSync(folder);
+  fs.writeFileSync(path.join(folder, 'tracker.cjs'), FAKE);
+  fs.writeFileSync(path.join(folder, 'setup.cjs'), `const mine = (config) => config['my-tool2'] || {};
+module.exports = { keyEnv: (config) => mine(config).token_env || 'MY_TOOL2_KEY', plan: async ({ config }) => ({ config: { ...config, tracker: 'my-tool2', 'my-tool2': mine(config) }, create: [] }) };`);
+  const env = { ...process.env, HOME: fs.mkdtempSync(path.join(os.tmpdir(), 'purpose-home-')) };
+  delete env.MY_TOOL2_KEY;
+  const r = run(path.join(skills, 'purpose-plant', 'scripts', 'setup.cjs'), ['plan', '--tracker', 'my-tool2', '--no-panel'], { cwd: repo(), env });
+  assert.strictEqual(r.status, 0, r.stderr);
+  assert.match(r.stdout, /set MY_TOOL2_KEY yourself/, 'control: the step is there');
+  assert.doesNotMatch(r.stdout, /undefined/);
+});
+
+test('gate: a create tool of another tracker passes before the config is judged', () => {
+  const dir = repo({ config: { tracker: 'linear' } });
+  assert.strictEqual(gate(dir, { tool_name: 'mcp__asana__create_tasks', tool_input: {} }).status, 0);
+  assert.strictEqual(gate(dir, linCreate({})).status, 2, 'control: its own tool, with the config incomplete');
+});
+
+test('gate: when the project\'s own tracker does not load, its create calls are blocked, not let through; projects on another tracker are not affected', (t) => {
+  const skills = fs.mkdtempSync(path.join(os.tmpdir(), 'purpose-skills-'));
+  t.after(() => fs.rmSync(skills, { recursive: true, force: true }));
+  fs.cpSync(SK, skills, { recursive: true });
+  fs.writeFileSync(path.join(skills, 'purpose-work', 'adapters', 'trackers', 'linear', 'tracker.cjs'), 'throw new Error("half written");');
+  const script = path.join(skills, path.relative(SK, GATE));
+  const call = (config, payload) => run(script, [], { input: JSON.stringify({ cwd: repo({ config }), ...payload }) });
+  const r = call(LINEAR, linCreate({}));
+  assert.strictEqual(r.status, 2);
+  assert.match(r.stderr, /half written/);
+  assert.strictEqual(call(LINEAR, { tool_name: 'Bash', tool_input: {} }).status, 0);
+  assert.strictEqual(call(ASANA, linCreate({})).status, 0);
+});
+
+test('linear: createCall gives the task\'s name; a state type Linear adds later is read as idle with a warning, not refused', async () => {
+  const [made] = tracker('linear').createCall('mcp__linear__create_issue', { title: 'T', project: 'Bookshelf' }, LINEAR);
+  assert.strictEqual(made.name, 'T');
+  const doc = await tracker('linear').snapshot({ config: LINEAR, fetch: fakeFetch([linearPage([issue('B-1', 'someday')])]), env: { LINEAR_API_KEY: 'k' }, now: NOW });
+  const warnings = [];
+  assert.deepStrictEqual(validateSnapshot(doc, warnings).map((x) => x.state), ['idle']);
+  assert.match(warnings.join('\n'), /B-1.*"someday"/);
 });

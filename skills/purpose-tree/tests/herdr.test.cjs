@@ -11,11 +11,12 @@ const path = require('path');
 const { execFileSync } = require('child_process');
 
 const HERDR = path.join(__dirname, '..', 'adapters', 'views', 'herdr');
+const PANEL = path.join(HERDR, 'mods', 'purpose-tree');
 const DEMO = path.join(HERDR, 'demo');
 const { build, LANGS, trees } = require(path.join(DEMO, 'build.cjs'));
 const { addToLayout, checkMod, FILES } = require(path.join(HERDR, 'install.cjs'));
 const { parseYaml, validate } = require(path.join(__dirname, '..', 'scripts', 'validate.cjs'));
-const mod = (f) => import(path.join(HERDR, f));
+const mod = (f) => import(path.join(PANEL, f));
 const logic = () => mod('logic.js');
 const read = (lang, name) => fs.readFileSync(path.join(DEMO, lang, `${name}.json`), 'utf8');
 const json = (lang, name) => JSON.parse(read(lang, name));
@@ -96,17 +97,17 @@ const rowIds = (L, d, v, order) => {
 
 test('panel: main.js parses (it runs only inside Herdr, so a name declared twice would leave the panel blank)', () => {
   const check = (f) => { try { execFileSync(process.execPath, ['--check', f], { stdio: 'pipe' }); return 0; } catch (e) { return e.status; } };
-  assert.strictEqual(check(path.join(HERDR, 'main.js')), 0);
+  assert.strictEqual(check(path.join(PANEL, 'main.js')), 0);
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'pt-check-'));
   fs.writeFileSync(path.join(tmp, 'dup.mjs'), 'import { W } from "./words.js";\nconst W = 22;\n');
   assert.notStrictEqual(check(path.join(tmp, 'dup.mjs')), 0, 'control: the check catches a name declared twice');
 });
 
 test('panel: main.js imports only names its files export', async () => {
-  const src = fs.readFileSync(path.join(HERDR, 'main.js'), 'utf8');
+  const src = fs.readFileSync(path.join(PANEL, 'main.js'), 'utf8');
   // sources.js imports "herdr", which only Herdr has: read its exports from the source
   const exportsOf = async (f) => {
-    try { return new Set(Object.keys(await mod(f))); } catch { return new Set([...fs.readFileSync(path.join(HERDR, f), 'utf8').matchAll(/export (?:async )?(?:const|function|class|let) (\w+)/g)].map((m) => m[1])); }
+    try { return new Set(Object.keys(await mod(f))); } catch { return new Set([...fs.readFileSync(path.join(PANEL, f), 'utf8').matchAll(/export (?:async )?(?:const|function|class|let) (\w+)/g)].map((m) => m[1])); }
   };
   let n = 0;
   for (const m of src.matchAll(/import \{([^}]*)\} from "\.\/([\w.-]+)"/g)) {
@@ -150,7 +151,7 @@ test('panel words: English and Chinese have the same entries, and setLang switch
 });
 
 test('panel words: main.js has no Chinese of its own (every word the panel shows is in words.js)', () => {
-  const code = fs.readFileSync(path.join(HERDR, 'main.js'), 'utf8').split('\n').map((l) => l.replace(/\/\*.*?\*\//g, '').replace(/\/\/.*$/, ''));
+  const code = fs.readFileSync(path.join(PANEL, 'main.js'), 'utf8').split('\n').map((l) => l.replace(/\/\*.*?\*\//g, '').replace(/\/\/.*$/, ''));
   assert.deepStrictEqual(code.filter((l) => /[\u4e00-\u9fff]/.test(l)).map((l) => l.trim()), []);
   assert.ok(code.some((l) => /W\.other\b/.test(l)), 'control: the code lines were read');
 });
@@ -219,7 +220,7 @@ test('panel: projects can be dragged into an order per tab; the order is kept an
 });
 
 test('panel: no health-check tags (as the private panel); paused and planned purposes still get a tag', async () => {
-  const src = fs.readFileSync(path.join(HERDR, 'main.js'), 'utf8');
+  const src = fs.readFileSync(path.join(PANEL, 'main.js'), 'utf8');
   assert.doesNotMatch(src, /\.health\b/, 'main.js draws no health tag');
   assert.match(src, /tag\(W\.paused, t\)/, 'control: the paused tag is still drawn');
   const { doc } = await cabin('en');
@@ -248,6 +249,29 @@ test('panel: only https task links are kept (main.js opens them with `open`)', a
   for (const bad of ['file:///etc/passwd', 'http://x', 'javascript:alert(1)', 'https://a b', 42]) assert.strictEqual(url(bad), '', String(bad));
 });
 
+test('panel: a task state or a file version it does not know is said above the tree, in the panel language', async () => {
+  const [V, Wd] = await Promise.all([mod('view-data.js'), mod('words.js')]);
+  const { buildView } = require(path.join(HERDR, '..', 'cli', 'view.cjs'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pt-notes-'));
+  const at = (f, s) => { fs.writeFileSync(path.join(dir, f), s); return path.join(dir, f); };
+  const view = (tasks) => buildView({ root: dir, treeFile: at('purpose-tree.yaml', 'version: "3.0"\nroot:\n  id: r\n  purpose: p.\n'),
+    tasksFile: at('tasks.json', JSON.stringify({ updated: new Date().toISOString(), tasks })), all: true });
+  const notes = (v) => V.docFromView(JSON.stringify(v), 'x').doc.notes;
+  const odd = view([{ id: 'T-1', state: 'blocked' }, { id: 'T-2', state: 'blocked' }, { id: 'T-3', state: 'parked' }, { id: 'T-4', state: 'active' }]);
+  Wd.setLang('zh-TW');
+  assert.deepStrictEqual(notes(odd), ['不認得的狀態「blocked」，先當成 idle：T-1、T-2', '不認得的狀態「parked」，先當成 idle：T-3']);
+  Wd.setLang('en');
+  assert.deepStrictEqual(notes(odd), ['Unknown state "blocked", shown as idle: T-1, T-2', 'Unknown state "parked", shown as idle: T-3']);
+  assert.deepStrictEqual(notes(view([{ id: 'T-4', state: 'active' }])), [], 'nothing to say');
+  assert.match(notes({ ...odd, schema_version: 2 })[0], /newer.*update/i);
+  assert.match(notes({ ...odd, sources: { ...odd.sources, tasks: { state: 'ok', schema_version: 2 } } })[0], /newer.*update/i, 'a source file of a later version');
+  const many = view(Array.from({ length: 8 }, (_, i) => ({ id: `T-${i}`, state: 'blocked' })));
+  assert.deepStrictEqual(notes(many), ['Unknown state "blocked", shown as idle: T-0, T-1, T-2, T-3, T-4 and 3 more']);
+  const { SCHEMA_VERSION } = require(path.join(HERDR, '..', '..', '..', 'scripts', 'contract.cjs'));
+  assert.match(fs.readFileSync(path.join(PANEL, 'view-data.js'), 'utf8'), new RegExp(`^const SCHEMA_VERSION = ${SCHEMA_VERSION};`, 'm'), 'the panel knows the same version');
+  assert.match(fs.readFileSync(path.join(PANEL, 'main.js'), 'utf8'), /doc\.notes/, 'main.js draws them');
+});
+
 test('panel: long numeric task ids show short (two letters + the last 4 digits, more when two collide); a card may name the bare number', async () => {
   const L = await logic();
   const ids = ['task-1209876543210001', 'task-1209876543200001', 'task-1209876543212222', 'CB-12', 'gh-1234'];
@@ -256,20 +280,6 @@ test('panel: long numeric task ids show short (two letters + the last 4 digits, 
   }, 'short numbers are not touched');
   assert.deepStrictEqual(L.cardTicketIds('see 1209876543212222, TA-10001 and CB-12; 1209876543299999 is not in the tree', new Set(ids)),
     ['task-1209876543212222', 'task-1209876543210001', 'CB-12', '1209876543299999']);
-});
-
-test('herdr folder: no private names (a guard for later syncs from the private panel)', () => {
-  const re = new RegExp(['dinn' + 'go', 'jav' + 'anlab', 'jswork' + 'shop', 'as' + 'ana', 'work.?' + 'lead', '\\bchi' + 'ef\\b', 'board' + '\\.py',
-    '\\.' + 'agents/', 'decisions\\.' + '(items|sources|sent|asked)', 'lead' + 'Question', 'pick' + '(Lead|Board)', 'un' + 'sent', 'zz-' + 'fake'].join('|'), 'i');
-  const scan = (dir) => fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
-    const p = path.join(dir, e.name);
-    return e.isDirectory() ? scan(p) : re.test(fs.readFileSync(p, 'latin1')) ? [p] : [];
-  });
-  assert.deepStrictEqual(scan(HERDR), []);
-  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'pt-names-'));
-  fs.mkdirSync(path.join(tmp, 'sub'));
-  fs.writeFileSync(path.join(tmp, 'sub', 'x.js'), '// see the Work-' + 'Lead notes');
-  assert.deepStrictEqual(scan(tmp), [path.join(tmp, 'sub', 'x.js')], 'control: a hit in a subfolder is found');
 });
 
 // ---- install ---------------------------------------------------------------------------------
@@ -294,7 +304,7 @@ test('install: refuses to replace a purpose-tree mod it did not install; copies 
   // every file reached from main.js, through the files it imports too
   const loaded = new Set(['main.js', 'mod.json', 'package.json']);
   const crawl = (f) => {
-    for (const m of fs.readFileSync(path.join(HERDR, f), 'utf8').matchAll(/mods\/purpose-tree\/([\w.-]+)|from "\.\/([\w.-]+)"/g)) {
+    for (const m of fs.readFileSync(path.join(PANEL, f), 'utf8').matchAll(/mods\/purpose-tree\/([\w.-]+)|from "\.\/([\w.-]+)"/g)) {
       const g = m[1] || m[2];
       if (!loaded.has(g)) { loaded.add(g); if (g.endsWith('.js')) crawl(g); }
     }
@@ -302,7 +312,7 @@ test('install: refuses to replace a purpose-tree mod it did not install; copies 
   crawl('main.js');
   assert.ok(loaded.size >= 10, `control: the crawl found the panel's files (${loaded.size})`);
   for (const f of loaded) assert.ok(FILES.includes(f), `${f} is copied`);
-  for (const f of FILES) assert.ok(fs.existsSync(path.join(HERDR, f)), `${f} exists`);
+  for (const f of FILES) assert.ok(fs.existsSync(path.join(PANEL, f)), `${f} exists`);
 });
 
 test('install: bad arguments are refused before anything is touched', () => {
@@ -395,7 +405,7 @@ test('herdr README: every relative link exists, and it names the installer and t
   assert.match(md, /--demo/);
   assert.match(md, /view\.cjs" --json --all/);
   // the README sends people to the command palette: the entry it names is in mod.json and shows this panel
-  const palette = JSON.parse(fs.readFileSync(path.join(HERDR, 'mod.json'), 'utf8')).palette ?? [];
+  const palette = JSON.parse(fs.readFileSync(path.join(PANEL, 'mod.json'), 'utf8')).palette ?? [];
   const named = md.match(/command palette[^\n]*?\*\*([^*\n]+)\*\*/)?.[1];
   assert.ok(named, 'control: the README names a palette entry');
   assert.deepStrictEqual(palette.filter((p) => p.title === named).map((p) => [p.command, p.args]), [['layout.select', { stack: 'panel-body', child: 'purpose-tree' }]]);

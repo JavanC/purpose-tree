@@ -1,0 +1,46 @@
+name: npm publish
+
+# Publishes a GitHub Release to npm by trusted publishing: npm accepts this repository and this file name
+# through OIDC, so no npm secret is stored. Renaming this file breaks that until npmjs.com is changed too.
+# `publish` waits until a person approves it: the reviewer is set on the environment, in the repository's settings.
+# GitHub makes a missing environment by itself, without a reviewer, so `reviewer` looks first: at that, and that
+# administrators cannot go past it. npm is told the same name.
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  reviewer:
+    if: github.repository == 'JavanC/purpose-tree'
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+    steps:
+      - name: Somebody has to approve the publish
+        env:
+          AUTH: ${{ github.token }}
+        run: |
+          url="https://api.github.com/repos/$GITHUB_REPOSITORY/environments/npm"
+          answer=$(curl -sf --retry 3 "$url" || curl -sf --retry 3 -H "Authorization: Bearer $AUTH" "$url") || answer='{}'
+          who=$(jq -r 'select(.can_admins_bypass == false) | [.protection_rules[]?.reviewers[]?.reviewer | .login // .slug] | join(", ")' <<< "$answer")
+          test -n "$who" || { echo "::error::The environment npm has no required reviewer, lets administrators bypass it, or could not be read. Look at Settings, Environments, npm, then run this again."; exit 1; }
+          echo "$who approves"
+  publish:
+    needs: reviewer
+    if: github.repository == 'JavanC/purpose-tree'
+    runs-on: ubuntu-latest
+    environment: npm
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+          registry-url: 'https://registry.npmjs.org'
+          package-manager-cache: false
+      - name: The tag is the version of package.json
+        run: test "$GITHUB_REF_NAME" = "v$(node -p 'require("./package.json").version')"
+      - run: npm publish

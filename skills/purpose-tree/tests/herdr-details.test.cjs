@@ -6,8 +6,8 @@ const assert = require('node:assert');
 const fs = require('fs');
 const path = require('path');
 
-const HERDR = path.join(__dirname, '..', 'adapters', 'views', 'herdr');
-const logic = () => import(path.join(HERDR, 'logic.js'));
+const PANEL = path.join(__dirname, '..', 'adapters', 'views', 'herdr', 'mods', 'purpose-tree');
+const logic = () => import(path.join(PANEL, 'logic.js'));
 
 test('details: props.details opens it at the start, and a click still closes it', async () => {
   const { detailsOpen } = await logic();
@@ -27,7 +27,7 @@ test('details: without props.details it starts closed; cards are independent', a
 });
 
 test('details: main.js decides open only through detailsOpen (no props override left in the render)', () => {
-  const src = fs.readFileSync(path.join(HERDR, 'main.js'), 'utf8');
+  const src = fs.readFileSync(path.join(PANEL, 'main.js'), 'utf8');
   assert.match(src, /const open = detailsOpen\(this\.detailOpen, c\.key, props\(\)\?\.details\)/);
   assert.doesNotMatch(src, /Boolean\(props\(\)\?\.details\) \|\|/);
 });
