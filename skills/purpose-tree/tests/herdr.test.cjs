@@ -396,11 +396,10 @@ test('install end to end: refuses a foreign *-purpose-tree layout and a data fil
 });
 
 // ---- docs ------------------------------------------------------------------------------------
-test('herdr README: every relative link exists, and it names the installer and the demo', () => {
-  const md = fs.readFileSync(path.join(HERDR, 'README.md'), 'utf8');
-  const links = [...md.matchAll(/\]\(([^)#\s]+)(?:#[^)]*)?\)/g)].map((m) => m[1]).filter((u) => !/^https?:/.test(u));
-  assert.ok(links.length >= 2, 'control: links found');
-  for (const u of links) assert.ok(fs.existsSync(path.resolve(HERDR, u)), `${u} exists`);
+const READMES = ['README.md', 'README.zh-TW.md'];
+for (const file of READMES) test(`herdr ${file}: it links both languages, and names the installer and the demo`, () => {
+  const md = fs.readFileSync(path.join(HERDR, file), 'utf8');
+  assert.ok(READMES.every((f) => md.split('\n')[0].includes(`](${f})`)), 'the first line links both languages');
   assert.match(md, /install\.cjs/);
   assert.match(md, /--demo/);
   assert.match(md, /view\.cjs" --json --all/);
@@ -410,3 +409,47 @@ test('herdr README: every relative link exists, and it names the installer and t
   assert.ok(named, 'control: the README names a palette entry');
   assert.deepStrictEqual(palette.filter((p) => p.title === named).map((p) => [p.command, p.args]), [['layout.select', { stack: 'panel-body', child: 'purpose-tree' }]]);
 });
+
+const short = (md) => md.split('\n## ')[1]; // the first section
+test('herdr READMEs: a short table says what the panel shows, before the install section, and links the full guide', async () => {
+  const { WORDS } = await import(path.join(PANEL, 'words.js'));
+  const KEYS = { 'README.md': ['Number in a dot', 'Turning ring', 'Red name', 'Red date', 'Green name', 'Grey name', 'Dashed circle', 'Decision card'],
+    'README.zh-TW.md': ['圓點裡的數字', '外圈在轉', '紅色名稱', '紅色日期', '綠色名稱', '灰色名稱', '虛線圈', '決策卡'] };
+  for (const [file, lang] of [['README.md', 'en'], ['README.zh-TW.md', 'zh-TW']]) {
+    const s = short(fs.readFileSync(path.join(HERDR, file), 'utf8')), w = WORDS[lang];
+    const rows = s.split('\n').filter((l) => l.startsWith('|')).slice(2);
+    assert.ok(rows.length <= 12, `${file}: the table stays short (${rows.length} rows)`);
+    for (const l of rows) assert.strictEqual(l.split('|').length, 4, `two columns: ${l}`);
+    for (const k of KEYS[file]) assert.ok(rows.some((l) => l.startsWith(`| ${k} |`)), `${file} has a row for ${k}`);
+    for (const x of [...Object.values(w.tabs), ...Object.values(w.views).flatMap((v) => [v.off, v.on])]) assert.ok(rows.some((l) => l.split('|')[1].includes(`**${x}**`)), `${file} has ${x} in the table`);
+    assert.match(s, /references\/herdr-panel\.md/);
+  }
+});
+
+test('references/herdr-panel.md has every word of the panel, English and Chinese in one row', async () => {
+  const { WORDS } = await import(path.join(PANEL, 'words.js'));
+  const file = path.join(HERDR, '..', '..', '..', 'references', 'herdr-panel.md'), md = fs.readFileSync(file, 'utf8');
+  const rows = md.split('\n').filter((l) => l.startsWith('|'));
+  const flat = (x) => (typeof x === 'function' ? [x('…', ['…'], 0)] : typeof x === 'string' ? [x] : Array.isArray(x) ? [x[0]] : Object.values(x).flatMap(flat));
+  const text = (w) => Object.entries(w).filter(([k]) => k !== 'sep').flatMap(([k, v]) => (k === 'mismatch' || k === 'firstLines' ? [v('…', '…')] : k === 'review' ? flat({ ...v, mismatch: [] }).filter(Boolean) : flat(v)));
+  const en = text(WORDS.en), zh = text(WORDS['zh-TW']);
+  assert.ok(en.length > 30 && en.length === zh.length, 'control: the words of both languages are found');
+  en.forEach((x, i) => assert.ok(rows.some((l) => l.includes(x) && l.includes(zh[i])), `a row with "${x}" and "${zh[i]}"`));
+  assert.match(md.slice(0, 700), /user's language[\s\S]*one or two sentences/);
+  assert.match(fs.readFileSync(path.join(HERDR, '..', '..', '..', 'SKILL.md'), 'utf8'), /\]\(references\/herdr-panel\.md\)/);
+});
+
+// Every local link and picture of these pages, and the heading a #anchor names, also in another page.
+const slugs = (md) => [...md.matchAll(/^#+ (.+)$/gm)].map((m) => m[1].toLowerCase().replace(/[^\p{L}\p{N} _-]/gu, '').replace(/ /g, '-'));
+for (const f of [...READMES.map((r) => path.join(HERDR, r)), ...['purpose-tree/SKILL.md', 'purpose-tree/references/herdr-panel.md', 'purpose-plant/SKILL.md'].map((x) => path.join(HERDR, '..', '..', '..', '..', x))]) {
+  test(`${path.basename(path.dirname(f))}/${path.basename(f)}: local links, pictures and anchors exist`, () => {
+    const md = fs.readFileSync(f, 'utf8');
+    const links = [...md.matchAll(/\]\(([^)\s]+)\)|<img src="([^"]+)"/g)].map((m) => m[1] ?? m[2]).filter((u) => !/^https?:/.test(u));
+    assert.ok(links.length, 'control: links found');
+    for (const u of links) {
+      const [p, a] = u.split('#'), to = p ? path.resolve(path.dirname(f), p) : f;
+      assert.ok(fs.existsSync(to), `${u} exists`);
+      if (a) assert.ok(slugs(fs.readFileSync(to, 'utf8')).includes(a), `${u} is a heading`);
+    }
+  });
+}

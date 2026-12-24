@@ -40,7 +40,7 @@ AI agent 幫你做了很多事，也帶來新的麻煩：
 
 同一棵樹可以用不同方式呈現。每一種呈現方式都是可以抽換的 view adapter，讀的是同一份資料；要多一種畫面，只要多一個資料夾。
 
-| [終端機：`view.cjs`](../../skills/purpose-tree/adapters/views/cli/README.md) | [herdr 面板](../../skills/purpose-tree/adapters/views/herdr/README.md) |
+| [終端機：`view.cjs`](../../skills/purpose-tree/adapters/views/cli/README.md) | [herdr 面板](../../skills/purpose-tree/adapters/views/herdr/README.zh-TW.md) |
 |---|---|
 | ![終端機畫面：目的樹，以及每個目的底下的任務、健康檢查、過期資料](../images/view-demo.png) | ![herdr 面板：側邊欄列出專案，展開的那個顯示目的、任務和一張決策卡](../images/purpose-tree-herdr-zh-TW.png) |
 | 在終端機印出整棵樹：每個目的底下的任務、健康檢查結果，資料舊了會標出來。 | 樹擺在 agent 旁邊的側欄：每個目的底下有哪些任務、哪些正在進行、哪些在等你決定。 |

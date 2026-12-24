@@ -118,6 +118,13 @@ checking; you ask, show and report, in the language the human writes in. `S` bel
    blocked / failed, with what its `check` found. For "yours to do", give the exact step from `detail`.
    Do not call a part done when its state is not `set_up` or `already`. When the gate was `set_up` just
    now, add that Claude Code sessions already open may need a restart before they use the hook.
+7. **When `panel` is `set_up` just now**, end with how to read it: these four points in the human's language, one short
+   sentence each. Otherwise leave this out.
+   - A red name: something there waits for your answer.
+   - A ring turning around a dot: it is being worked on.
+   - The number in a dot: how many open tasks are listed there.
+   - The word on a button is how it is now: **Near** lists only the tasks that are due soon, started or waiting. Say
+     that word as it is on their screen ([the words in both languages](../purpose-tree/references/herdr-panel.md#words-on-the-screen)).
 
 ### Labels after the tree changed
 
