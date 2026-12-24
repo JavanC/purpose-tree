@@ -2,7 +2,7 @@
 name: purpose-work
 description: Before building something new, tie the idea to a purpose in the project's purpose tree, write its three cells (purpose, who/when/trigger, how to verify) and run a pre-mortem. Use when a human says "I want to build/add/change X" or a lead hands over an idea in a project that has purpose-tree.yaml. Also binds tasks to the chosen node and records done work.
 metadata:
-  version: "1.0.0"
+  version: "1.0.1"
 ---
 
 Load the [purpose-tree](../purpose-tree/SKILL.md) skill first; this skill uses its method and scripts.

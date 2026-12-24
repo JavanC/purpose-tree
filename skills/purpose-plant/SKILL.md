@@ -2,7 +2,7 @@
 name: purpose-plant
 description: Build a purpose tree for a project that has none (scan the code, draft the root and first layer, let the human confirm) or rebuild one that no longer parses, then set up what works with it (task tool labels, the gate, the panel). Use only when the human asks to build, bootstrap, plant or rebuild the purpose tree, or to set up its tools (e.g. "build a purpose tree", "建一棵目的樹").
 metadata:
-  version: "1.0.0"
+  version: "1.0.1"
 ---
 
 Plant a project's purpose tree. First load the [purpose-tree](../purpose-tree/SKILL.md)
