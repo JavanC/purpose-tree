@@ -2,7 +2,7 @@
 name: purpose-reconcile
 description: At the end of a work session, propose updates to a project's purpose tree so each purpose's realized_by matches what the code now does, and flag changes that serve no purpose. Use when wrapping up a session in a project that has purpose-tree.yaml or architecture.yaml, or when asked to reconcile (formerly "sync") the purpose tree.
 metadata:
-  version: "1.0.0"
+  version: "1.0.1"
 ---
 
 Keep the project's purpose tree in step with its implementations. Uses the

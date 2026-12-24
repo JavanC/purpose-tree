@@ -2,7 +2,7 @@
 name: purpose-review
 description: Review a project's existing purpose tree as a whole — tree-wide gaps, implementations that no longer exist, stale nodes, failing health checks. Use only when the human asks to review the purpose tree (e.g. "review the tree"). Building a tree that does not exist yet is purpose-plant; if asked to build one, hand over to it.
 metadata:
-  version: "1.0.0"
+  version: "1.0.1"
 ---
 
 Review a project's purpose tree. Uses the [purpose-tree](../purpose-tree/SKILL.md)

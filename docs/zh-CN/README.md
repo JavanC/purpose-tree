@@ -133,6 +133,14 @@ grep version: ~/.claude/skills/purpose-tree/SKILL.md       # 你装的版本；�
 
 ## 更新日志
 
+### v1.0.1
+
+- **herdr 面板有说明了。** 侧边面板的每种颜色、圆点、转圈、数字和按钮代表什么，写成[一页短说明](../../skills/purpose-tree/adapters/views/herdr/README.md)，有英文和繁体中文
+- **面板看不懂可以直接问 agent**，例如「这个项目为什么是红色？」「Near 是做什么的？」。skill 里附了完整的参考说明，它会照着回答
+- `/pt-plant` 装好面板后，最后会用四句话说明怎么看
+
+只要运行 `npx skills update -g`（装在项目里的用 `-p`），其他不用做。你的树和配置都不会变。
+
 ### v1.0.0
 
 - **BREAKING — 移除 `purpose-sync`。** 它是 `purpose-reconcile` 的旧名。更新时要做三件事：(1) 你自己按名称调用 `purpose-sync` 的地方（收尾 skill、hook）改为调用 `purpose-reconcile`；(2) 按路径运行 `purpose-sync/scripts/changes.cjs` 或 `pending.cjs` 的地方，改为 `purpose-reconcile/scripts/` 里的同名文件；(3) `npx skills update` 不会删掉旧文件夹，要自己运行 `npx skills remove purpose-sync -g`（装在项目里的不加 `-g`）。摘要行照旧以 `purpose-sync:` 开头，依赖它统计的脚本不受影响

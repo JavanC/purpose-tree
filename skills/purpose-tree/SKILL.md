@@ -2,7 +2,7 @@
 name: purpose-tree
 description: The purpose-tree method — how to read, write, and check a project's tree of purposes (why each part exists) separately from its implementations (what currently realizes them). Use when creating, reading, editing, or validating purpose-tree.yaml or architecture.yaml, or when deciding whether a change serves a project's purposes. Also use when the user asks what a color, button, number or state in the Herdr side panel means (e.g. "why is this project red?", "面板的紅色是什麼意思").
 metadata:
-  version: "1.0.0"
+  version: "1.0.1"
 ---
 
 A project's **purpose tree** records *why* each part of the project exists. Implementations

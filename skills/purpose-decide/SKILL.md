@@ -2,7 +2,7 @@
 name: purpose-decide
 description: When work is blocked on a human decision, make a decision card from the purpose path (what to decide, one cost line per option, the path of purposes) and record the answer back in the decision source. Use when a task or plan needs a person to choose, in a project that has purpose-tree.yaml; purpose-work hands over to this skill.
 metadata:
-  version: "1.0.0"
+  version: "1.0.1"
 ---
 
 Load the [purpose-tree](../purpose-tree/SKILL.md) skill first; this skill uses its method and scripts.

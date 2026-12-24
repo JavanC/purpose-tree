@@ -1,6 +1,6 @@
 {
   "name": "purpose-tree",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "🌳 Purpose Tree: agent skills that keep a tree of why each part of your project exists, and keep it true.",
   "keywords": [
     "ai",

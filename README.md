@@ -133,6 +133,14 @@ Purposes, at any level, change only when you confirm them; the AI proposes imple
 
 ## What's New
 
+### v1.0.1
+
+- **The Herdr panel has a guide.** What each color, dot, ring, number and button in the side panel means, on [one short page](skills/purpose-tree/adapters/views/herdr/README.md), now also in Traditional Chinese
+- **Ask your agent about the panel** — "why is this project red?", "what does Near do?" — and it answers from a full reference that comes with the skill
+- After `/pt-plant` sets up the panel, it ends with four short points on how to read it
+
+No action needed beyond `npx skills update -g` (`-p` for a project install). Your tree and settings stay as they are.
+
 ### v1.0.0
 
 - **BREAKING — `purpose-sync` is removed.** It was the old name of `purpose-reconcile`. Three things to do when you update: (1) anything of yours that calls the skill `purpose-sync` (a session-end skill or hook) should call `purpose-reconcile`; (2) anything that runs `purpose-sync/scripts/changes.cjs` or `pending.cjs` by path should run the same file in `purpose-reconcile/scripts/`; (3) `npx skills update` leaves the old folder behind, so delete it with `npx skills remove purpose-sync -g` (without `-g` for a project install). The summary line still starts with `purpose-sync:`, so scripts that count it keep working
