@@ -55,7 +55,7 @@ To bring the panel back after Files or Changes took its place: command palette (
 
 ## Feed it your projects
 
-`/pt-plant` does this for you: one background job per project, every 15 minutes. If tasks are
+`/pt-plant` does this for you on macOS: one background job per project, every 15 minutes. Elsewhere it gives you a line for your crontab. If tasks are
 missing even with **Open** and **All** on, the job may not have found your key: it reads your login shell's profile (`~/.zshenv` for zsh, `~/.bash_profile` for bash), not `~/.zshrc`.
 
 To do it yourself, write one file per project, named after it, in `~/.config/herdr-app/purpose-tree/`. Run this in the

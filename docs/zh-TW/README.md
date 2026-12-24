@@ -135,7 +135,7 @@ grep version: ~/.claude/skills/purpose-tree/SKILL.md       # 你裝的版本；�
 
 ### v1.0.1
 
-- **herdr 面板有說明了。** 側邊面板的每種顏色、圓點、轉圈、數字和按鈕代表什麼，寫成[一頁短說明](../../skills/purpose-tree/adapters/views/herdr/README.zh-TW.md)，有英文和繁體中文
+- **herdr 面板有說明了。** 側邊面板上常見的顏色、數字和按鈕代表什麼，寫成[一頁短說明](../../skills/purpose-tree/adapters/views/herdr/README.zh-TW.md)，有英文和繁體中文
 - **面板看不懂可以直接問 agent**，例如「這個專案為什麼是紅色？」「Near 是做什麼的？」。skill 裡附了完整的參考說明，它會照著回答
 - `/pt-plant` 裝好面板後，最後會用四句話說明怎麼看
 

@@ -78,7 +78,7 @@ only, and each project remembers its own. They start as **Fold**, **Near**, **Le
 | **Full** | The whole tree, with purposes that have no tasks. |
 
 A missing task is most often hidden by **Near** (press it, it becomes **All**) or by **Fold** (it becomes **Open**).
-With **Lean** on, the first click on a dot above hidden purposes lists them all; the next one folds.
+With **Lean** on, the first click on the dot of a purpose lists the hidden ones under it; the next one folds. For the first level, press it: **Full**.
 
 ## What do the colors of task names and dates mean?
 

@@ -135,7 +135,7 @@ Purposes, at any level, change only when you confirm them; the AI proposes imple
 
 ### v1.0.1
 
-- **The Herdr panel has a guide.** What each color, dot, ring, number and button in the side panel means, on [one short page](skills/purpose-tree/adapters/views/herdr/README.md), now also in Traditional Chinese
+- **The Herdr panel has a guide.** What the colors, numbers and buttons you see most in the side panel mean, on [one short page](skills/purpose-tree/adapters/views/herdr/README.md), now also in Traditional Chinese
 - **Ask your agent about the panel** — "why is this project red?", "what does Near do?" — and it answers from a full reference that comes with the skill
 - After `/pt-plant` sets up the panel, it ends with four short points on how to read it
 

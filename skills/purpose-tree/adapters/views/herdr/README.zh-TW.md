@@ -51,7 +51,7 @@ node "$PT/adapters/views/herdr/install.cjs" --demo zh-TW
 
 ## 放進你的專案
 
-`/pt-plant` 會幫你做好：每個專案一個背景工作，每 15 分鐘更新一次。按成 **展開** 和 **全期** 還是看不到任務時，可能是背景工作沒讀到 key：它讀 login shell 的設定檔（zsh 是 `~/.zshenv`，bash 是 `~/.bash_profile`），不讀 `~/.zshrc`。
+在 macOS，`/pt-plant` 會幫你做好：每個專案一個背景工作，每 15 分鐘更新一次。其他系統，它會給你一行 crontab 設定，自己加上去。按成 **展開** 和 **全期** 還是看不到任務時，可能是背景工作沒讀到 key：它讀 login shell 的設定檔（zsh 是 `~/.zshenv`，bash 是 `~/.bash_profile`），不讀 `~/.zshrc`。
 
 想自己來，就在 `~/.config/herdr-app/purpose-tree/` 替每個專案放一個檔，檔名用專案的名稱。在專案的 repo 裡跑這段；任務有變動就再跑一次：
 
