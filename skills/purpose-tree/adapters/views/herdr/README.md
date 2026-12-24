@@ -1,3 +1,5 @@
+**Language:** [English](README.md) | [繁體中文](README.zh-TW.md)
+
 # herdr view
 
 A Herdr side panel: each project's purpose tree, the work under each purpose, and
@@ -7,9 +9,124 @@ the decision cards waiting on a person, next to the agents doing that work.
 |---|---|
 | ![The panel in English, demo data](preview.png) | ![The panel in Chinese, demo data](../../../../../docs/images/purpose-tree-herdr-zh-TW.png) |
 
-It reads one file per project: the output of `view.cjs --json --all`, which joins the tree, the task
-snapshot, the check results and the open decision cards ([contract](../../../references/contract.md)).
-It never calls a tracker, and it writes nothing for these cards (it only keeps its own view state).
+In these pictures the overdue task `CB-15` has a red name. That was an earlier version: now only its date is red.
+
+## How to read the panel
+
+The short version: a **red name** waits for a person's answer, a **red date** is overdue, a **turning ring** is being
+worked on, and the **number** in a dot counts open tasks. The colors of the dots only tell projects apart.
+
+### Tabs
+
+| You see | It means | Click it |
+|---|---|---|
+| **Work**, **Personal** | Two groups of projects. The tab with a background is the open one. | Opens that tab. |
+| Red tab name | A decision card in this tab waits for an answer. | Opens the tab, selects the first card from the top and scrolls to it. |
+| Grey number after the name | Open tasks listed in all projects of this tab. It changes with **Near / All**. No number means 0. | Same as the tab. |
+
+### Project rows
+
+One project is open at a time. Drag a row to change the order.
+
+| You see | It means | Click it |
+|---|---|---|
+| Number in the dot | Open tasks listed in this project. With **Near** on, later tasks are not counted. | Opens or folds the project. |
+| Ring turning around the dot | Someone is working on a task in this project. | Same. |
+| Small dot, no number | No open task is listed now. With **Near** on, there may still be later ones. | Same. |
+| Small grey dot | The project's file cannot be read, or its top purpose is paused. | Same. When the file is the reason, an open project says so under its name. |
+| Color of the dot and the lines | Which project it is, not how it is doing. A project with a space of the same name in Herdr's Spaces sidebar has that space's color. | |
+| Project name | Red: a decision card waits here. | Folded, red: opens it and goes to the first card.<br>Folded, not red: opens it. If its ring turns, the first task that waits, or else the first being worked on, is selected too.<br>Open and red: goes to the next card.<br>Open, not red: selects the first task that waits, or else the first being worked on, or else shows the project's purpose. |
+
+### Purposes in the tree
+
+| You see | It means | Click it |
+|---|---|---|
+| Purpose name | One purpose of the project. | Selects the first task under it that waits, or else the first being worked on. With neither, selects the purpose, shows its description and lists its tasks. Click again to clear. |
+| Number in the dot, or a ring | Open tasks listed under this purpose and the ones below it. The ring means one of them is being worked on. | Folds or unfolds the purposes below, if it has any. |
+| Small grey dot | No open task is listed here or below. | Same. |
+| Dashed circle, tag **Planned** | A purpose that is planned and not started. | Same. |
+| Grey dot with a number, tag **Paused** | A paused purpose that still has open tasks. Its ring is grey too. | Same. |
+| Grey background | What you selected. | Click the empty space to clear it. |
+| White dashes moving along the lines | The path from the project down to what you selected. Each purpose on it shows its description. | |
+
+### The three buttons, top right
+
+**The word on a button is how it is now.** Press it to switch to the other word. The buttons change the open project only, and each project remembers its own. They start as **Fold**, **Near**, **Lean**.
+
+| It says | What the panel shows now | Press it |
+|---|---|---|
+| **Fold** | Purposes without their tasks. Only the purpose you selected, or whose task you selected, lists them. | Becomes **Open** |
+| **Open** | Tasks under every purpose that has some. | Becomes **Fold** |
+| **Near** | Only tasks that are overdue, due today or within the next two working days, started, waiting for an answer, or finished today. Other tasks, also those with no date, are hidden and not counted. | Becomes **All** |
+| **All** | Every task. | Becomes **Near** |
+| **Lean** | Only purposes with open tasks listed, and the ones above them. | Becomes **Full** |
+| **Full** | The whole tree, with purposes that have no tasks. | Becomes **Lean** |
+
+### Red
+
+| What is red | It means | Click it |
+|---|---|---|
+| Task name and its dot | The task waits for an answer: its state is `waiting`, or it has a decision card. | Selects the task. Its cards open under it. |
+| Purpose name | A task under it has a decision card. | Selects the first task under it that waits. |
+| Project name | The project has a decision card, in its tree or in the list at the bottom. | Goes to a card. Each click goes to the next one; after the last, the selection clears. |
+| Tab name | A project in the tab is red, or a card at the bottom belongs to no project. | Goes to the first card. |
+| Date | Overdue. It does not mean that someone has to answer. | Opens the task's link. |
+| Number at the bottom | How many are in that list. | Opens or folds the list. |
+| Line under a project's name | The project's file is broken. The line says how. | |
+| Line near the bottom | A message: another mod says something or did not answer, or the question you answered is gone. | Only its button, if it has one. |
+
+A `waiting` task with no card is red alone: the purpose, project and tab above it stay as they are.
+
+### Task names and dates
+
+Working days are Monday to Friday; holidays are not known. In a light theme, white text is dark.
+
+| You see | It means | Click it |
+|---|---|---|
+| Red date | Overdue. | Opens the task's link, if it has one. |
+| Grey date | Any other due date. | Same. |
+| Small link mark in place of a date | The task has a link, and no due date or it is finished. | Opens the task's link. |
+| White name | Due today or overdue. | Selects the task; click again to clear. |
+| Light green name | Due on the next working day. | Same. |
+| Dark green name | Due on the working day after that. | Same. |
+| Grey name | Any other due date, or none. | Same. |
+| Grey name, struck through | Finished today. Not counted. | Same. |
+| Red name | Waits for an answer, whatever the date. | Same. |
+| Ring in place of the task's dot | Someone is working on it. A red ring: it waits for an answer too. | Same. |
+
+### Grey and dashed
+
+| You see | It means |
+|---|---|
+| Grey purpose name | No open task is listed under it, or it is **Paused** or **Planned**. |
+| Dashed circle | A **Planned** purpose. A number in it counts its open tasks. |
+| Grey task name | Not due in the next two working days, or no due date. Struck through: finished today. |
+| Grey text under a purpose | Its description. |
+| Grey line above the tree, or under a project's name | There is no data yet, the project's file could not be read and an older copy is shown, the file is from a newer version, or a task has a state the panel does not know. The line says which. |
+
+### Decision cards
+
+[purpose-decide](../../../../purpose-decide/SKILL.md) makes the cards. A card opens under its task when you select the
+task. The panel does not record your answer: it shows you the command that does.
+
+| You see | It means | Click it |
+|---|---|---|
+| Red title | The card's number and the question. | |
+| A button per option | The choice, then what it costs. | Shows the command that records this answer, near the bottom of the panel. Click the command to hide it. |
+| **Other…** | None of the options fits. | Opens a text box. Press Enter to get the command with your text in it. |
+| **Details ▸** | The date it was asked, the path of purposes, and the `decide.cjs` command that records the answer. Closed until you open it. | Opens or closes them. |
+
+Cards from [another mod](#cards-from-other-mods) look the same, but a press goes to that mod, and the card is hidden while the mod handles it.
+In those cards an option in another text color is the one the mod marks with a star, and **Details** can hold files to open.
+
+### The two lists at the bottom
+
+Each is there only when it has something. Click its title to open or fold it.
+
+| Title | What is in it | Click a row |
+|---|---|---|
+| **Cards not tied to a purpose** | Open cards in this tab with no unfinished task in a tree, under their project's name. It starts open. | Answer the card right there. |
+| **Tasks to sort out** | Tasks of the open project that name no purpose, name one that is not in the tree, wait on a draft purpose, or whose label and text disagree. Each line says which. It starts folded. | Opens the task's link. |
 
 ## Install
 
@@ -36,6 +153,10 @@ layout picker. Set `HERDR_APP_HOME` to install into another Herdr app folder.
 To bring the panel back after Files or Changes took its place: command palette (⇧⌘P), **Purpose tree**.
 
 ## Feed it your projects
+
+It reads one file per project: the output of `view.cjs --json --all`, which joins the tree, the task
+snapshot, the check results and the open decision cards ([contract](../../../references/contract.md)).
+It never calls a tracker, and it writes nothing for these cards (it only keeps its own view state).
 
 One file per project, named after it, in `~/.config/herdr-app/purpose-tree/`. Write it from the
 project's repo, and again whenever the tasks change (a cron job or your tracker's snapshot step):
@@ -82,41 +203,23 @@ An optional `projects.json` in the same folder sets, per project, the tab, the c
 - `personal_spaces` lists the start of Herdr space ids (`<machine>/` for a remote machine's) that open on
   Personal. Elsewhere the panel opens on Work. Once you pick a tab in a space, that space keeps it.
 
-## What it shows
+## More about the panel
 
-- **Two tabs**, Work and Personal. A tab's name is red when a card in it waits on you, and then one of its
-  projects is red or the list of loose cards at the bottom has one. Clicking a red tab opens it and
-  selects the first card from the top, scrolled into view; clicking a tab that is not red only opens it.
-- **A row per project**, one open at a time. Drag a row to reorder the tab. The dot is the number of
-  open tasks; a ring spins while any is active.
-- **Project colors** follow the Spaces sidebar: a project named like a space takes that space's color.
-  Others get `color` from `projects.json`, or else a color by the sidebar's rule for a new space (the
-  least used among the projects, in palette order), kept for that name from then on.
-- **Red**: a task waits on a person (state `waiting`, or an open decision card). When a decision
-  card hangs on the task, the purposes above it, the project name and the tab turn red too; a
-  `waiting` task with no card reddens only its own row. Clicking a purpose jumps to its first red task
-  (else its first active one).
-- **Clicking a red project** takes you to the cards that make it red, one per click on its name: first
-  its tasks with a card, from the top of the tree, then its cards in the list at the bottom (which
-  opens and scrolls to the card, and outlines it). The click after the last one clears the selection,
-  and the next starts over. A click that opens a folded project is the first step. The dot still folds
-  an open project.
-- **Switches**, per project: Fold / Open (list the tasks under every purpose), Near / All (near:
-  overdue, due within two working days, active or waiting), Lean / Full (purposes with no tasks too).
-- **Tasks**: under their purpose, soonest due first. When a task is overdue only its date is red, not its name; the next two working days
-  are green. A task's date (or the link mark) opens its link; only `https` links are kept. When cards of
-  [another mod](#cards-from-other-mods) wait on a task that is not selected, their numbers (`id`) come
-  before its name: `D-7 CB-14 Show the price`.
-- **Decision cards** (from [purpose-decide](../../../../purpose-decide/SKILL.md)): under the selected
-  task, one button per option with what it costs, then **Other…** and **Details** (asked date, the
-  purpose path, the `decide.cjs` command; closed until you open it). The panel writes nothing:
-  pressing an option shows the command that records that answer.
-- **At the bottom**, two lists, each drawn only when it has something:
-  - **Cards not tied to a purpose**: open cards with no task in a tree, or whose task is finished, under
-    their project's name. A card whose project the panel does not know is listed too, in both tabs, so no
-    card goes missing.
-  - **Tasks to sort out**, for the open project: tasks that name no purpose, name one that is not in the
-    tree, wait on a draft purpose, or whose label and text disagree. Each line says which.
+- **Clicking through a red project**: first its tasks with a card, from the top of the tree, then its cards in the
+  list at the bottom (which opens and scrolls to the card, and outlines it). The click after the last one clears the
+  selection, and the next starts over. A click that opens a folded project is the first step. The dot still folds an
+  open project.
+- **Project colors**: a project named like a space takes that space's color. Others get `color` from
+  `projects.json`, or else a color by the sidebar's rule for a new space (the least used among the projects, in
+  palette order), kept for that name from then on.
+- **Order of tasks**: soonest due first, then those with no date, then finished ones. Purposes come before the
+  tasks of the purpose above them.
+- **Links**: only `https` links are kept.
+- **Card numbers before a task's name**: when cards of [another mod](#cards-from-other-mods) wait on a task that is
+  not selected, their numbers (`id`) come before its name: `D-7 CB-14 Show the price`.
+- **Cards of a finished task** move to the list at the bottom. A card whose project the panel does not know is listed
+  there too, in both tabs, so no card goes missing.
+- **Purposes hidden by Lean**: the first click on the dot above them lists them all; the next one folds.
 
 ## Cards from other mods
 

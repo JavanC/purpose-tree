@@ -396,8 +396,12 @@ test('install end to end: refuses a foreign *-purpose-tree layout and a data fil
 });
 
 // ---- docs ------------------------------------------------------------------------------------
-test('herdr README: every relative link exists, and it names the installer and the demo', () => {
-  const md = fs.readFileSync(path.join(HERDR, 'README.md'), 'utf8');
+const READMES = ['README.md', 'README.zh-TW.md'];
+for (const file of READMES) test(`herdr ${file}: every relative link exists, and it names the installer and the demo`, () => {
+  const md = fs.readFileSync(path.join(HERDR, file), 'utf8');
+  assert.ok(READMES.every((f) => md.split('\n')[0].includes(`](${f})`)), 'the first line links both languages');
+  const slugs = [...md.matchAll(/^#+ (.+)$/gm)].map((m) => m[1].toLowerCase().replace(/[^\p{L}\p{N} -]/gu, '').replace(/ /g, '-'));
+  for (const [, a] of md.matchAll(/\]\(#([^)]+)\)/g)) assert.ok(slugs.includes(a), `#${a} is a heading`);
   const links = [...md.matchAll(/\]\(([^)#\s]+)(?:#[^)]*)?\)/g)].map((m) => m[1]).filter((u) => !/^https?:/.test(u));
   assert.ok(links.length >= 2, 'control: links found');
   for (const u of links) assert.ok(fs.existsSync(path.resolve(HERDR, u)), `${u} exists`);
@@ -409,4 +413,13 @@ test('herdr README: every relative link exists, and it names the installer and t
   const named = md.match(/command palette[^\n]*?\*\*([^*\n]+)\*\*/)?.[1];
   assert.ok(named, 'control: the README names a palette entry');
   assert.deepStrictEqual(palette.filter((p) => p.title === named).map((p) => [p.command, p.args]), [['layout.select', { stack: 'panel-body', child: 'purpose-tree' }]]);
+});
+
+test('herdr READMEs: the guide to the panel names every word on its tabs, switches and bottom lists', async () => {
+  const { WORDS } = await import(path.join(PANEL, 'words.js'));
+  for (const [file, lang] of [['README.md', 'en'], ['README.zh-TW.md', 'zh-TW']]) {
+    const md = fs.readFileSync(path.join(HERDR, file), 'utf8'), w = WORDS[lang];
+    const words = [...Object.values(w.tabs), ...Object.values(w.views).flatMap((v) => [v.off, v.on]), w.orphans, w.toSort, w.paused, w.planned, w.other];
+    for (const x of words) assert.ok(md.includes(`**${x}**`), `${file} explains ${x}`);
+  }
 });
