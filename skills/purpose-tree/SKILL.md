@@ -1,6 +1,6 @@
 ---
 name: purpose-tree
-description: The purpose-tree method — how to read, write, and check a project's tree of purposes (why each part exists) separately from its implementations (what currently realizes them). Use when creating, reading, editing, or validating purpose-tree.yaml or architecture.yaml, or when deciding whether a change serves a project's purposes.
+description: The purpose-tree method — how to read, write, and check a project's tree of purposes (why each part exists) separately from its implementations (what currently realizes them). Use when creating, reading, editing, or validating purpose-tree.yaml or architecture.yaml, or when deciding whether a change serves a project's purposes. Also use when the user asks what a color, button, number or state in the Herdr side panel means (e.g. "why is this project red?", "面板的紅色是什麼意思").
 metadata:
   version: "1.0.0"
 ---
@@ -197,3 +197,6 @@ project's tracker.
   Tasks bound to a drafted purpose (`draft:<slug>`, waiting for review) are bound: they are listed on their own
   line (`bound to a draft purpose:`; `draft_bound` in `--json`), not as not in the tree.
 - No tree: exit 2, prints nothing. Tree unparseable: exit 4.
+
+Asked what a color, button, number or state in the Herdr side panel means? Read
+[references/herdr-panel.md](references/herdr-panel.md) and answer from it.

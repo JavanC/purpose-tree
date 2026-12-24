@@ -141,7 +141,7 @@ test('every view and task source has a README whose local links resolve; herdr i
   for (const d of dirs) {
     const f = `${d}/README.md`;
     assert.ok(fs.existsSync(path.join(ROOT, f)), `${f} exists`);
-    for (const m of read(f).matchAll(/\]\(((?!https?:|#)[^)\s]+)\)/g)) assert.ok(fs.existsSync(path.join(ROOT, d, m[1])), `${f}: ${m[1]} does not exist`);
+    for (const m of read(f).matchAll(/\]\(((?!https?:|#)[^)\s]+)\)/g)) assert.ok(fs.existsSync(path.join(ROOT, d, m[1].split('#')[0])), `${f}: ${m[1]} does not exist`);
   }
   assert.doesNotMatch(read(`${VIEWS}/herdr/README.md`), /\(planned\)|not built/i);
 });
