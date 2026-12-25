@@ -47,6 +47,17 @@ async function snapshot({ config, fetch = globalThis.fetch, env = process.env, n
 
 const createTools = ['create_tasks', 'create_task']; // by Asana MCP server version
 
+// custom_fields of a create call: an object, or that object as a JSON string (what the Asana MCP server's
+// create_tasks takes). Anything else sets no field.
+function customFields(given) {
+  let v = given;
+  if (typeof v === 'string') {
+    try { v = JSON.parse(v); } catch { return {}; }
+    if (Array.isArray(v)) return {};
+  }
+  return v && typeof v === 'object' ? v : {};
+}
+
 // For the gate: a call of one of createTools that creates tasks in the configured project → per task, the value
 // of the purpose field mapped to a node name (option gid via `options`, or the option name itself).
 // Anything else → null.
@@ -59,7 +70,7 @@ function createCall(toolName, input, config) {
     if (!t || typeof t !== 'object') continue;
     const project = String(t.project_id || t.project || input.default_project || input.project_id || input.project || '');
     if (project !== s.project) continue;
-    const cf = t.custom_fields && typeof t.custom_fields === 'object' ? t.custom_fields : {};
+    const cf = customFields(t.custom_fields);
     const raw = (s.fieldGid && cf[s.fieldGid] != null) ? cf[s.fieldGid] : cf[s.field]; // keyed by gid or by name
     const labels = raw == null ? [] : [s.options[String(raw)] || String(raw)];
     out.push({ task, labels, where: `Asana project ${s.project}`, how: `set the ${s.field} field`, name: t.name || '' });
