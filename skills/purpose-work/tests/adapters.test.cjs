@@ -110,6 +110,75 @@ test('asana: no token names the env var; an API error never shows the token', as
   assert.doesNotMatch(err.message, /asana_secret_7/);
 });
 
+// ---- github ----------------------------------------------------------------------------------
+const GITHUB = { tracker: 'github', github: { project: 'acme/bookshelf', waiting_label: 'needs-decision', started_labels: ['in progress'] } };
+const GH_ENV = { PURPOSE_TREE_GITHUB_TOKEN: 'gh_test' };
+const ghIssue = (number, { labels = [], status, due, ...extra } = {}) => ({ number, title: `g ${number}`, state: 'open', html_url: `https://github.com/acme/bookshelf/issues/${number}`,
+  labels: labels.map((name) => ({ name })), status: status ? { id: 1, name: status[0], category: status[1] } : null, milestone: due ? { number: 1, due_on: due } : null, ...extra });
+const ghSnapshot = (answers, { config = GITHUB, env = GH_ENV } = {}) => {
+  const fetch = fakeFetch(answers);
+  return tracker('github').snapshot({ config, nodes: ['root', 'search_works', 'reading_list'], fetch, env, now: NOW }).then((doc) => ({ doc, fetch }));
+};
+
+test('github: open issues of every page, until a page is empty; a pull request is not a task; an issue seen twice is one task', async () => {
+  const { doc, fetch } = await ghSnapshot([
+    { body: [ghIssue(1), ghIssue(2, { pull_request: { url: 'https://api.github.com/repos/acme/bookshelf/pulls/2' } })] },
+    { body: [ghIssue(1), ghIssue(3, { due: '2026-12-31T08:00:00Z' })] },
+    { body: [] },
+  ]);
+  const warnings = [];
+  assert.deepStrictEqual(validateSnapshot(doc, warnings).map((t) => [t.id, t.due]), [['bookshelf#1', null], ['bookshelf#3', '2026-12-31']]);
+  assert.deepStrictEqual(warnings, []);
+  assert.strictEqual(doc.source, 'github');
+  assert.strictEqual(fetch.calls.length, 3, 'a short page is not the last one: only an empty page is');
+  assert.deepStrictEqual(fetch.calls.map((c) => new URL(c.url).searchParams.get('page')), ['1', '2', '3']);
+  const first = new URL(fetch.calls[0].url);
+  assert.strictEqual(first.origin + first.pathname, 'https://api.github.com/repos/acme/bookshelf/issues');
+  assert.strictEqual(first.searchParams.get('state'), 'open');
+  assert.strictEqual(fetch.calls[0].opts.headers.Authorization, 'Bearer gh_test');
+});
+
+test('github: the waiting label wins; then the status, or a started label where the repo has no statuses', async () => {
+  const { doc } = await ghSnapshot([{ body: [
+    ghIssue(1, { status: ['In progress', 'started'] }), ghIssue(2, { status: ['Todo', 'planned'] }), ghIssue(3, { status: ['Backlog', 'backlog'] }),
+    ghIssue(4, { status: ['In review', 'started'], labels: ['needs-decision'] }), ghIssue(5, { labels: ['In Progress'] }), ghIssue(6),
+  ] }, { body: [] }]);
+  assert.deepStrictEqual(doc.tasks.map((t) => t.state), ['active', 'idle', 'idle', 'waiting', 'active', 'idle']);
+});
+
+test('github: a label named after a node of the tree binds the issue, with a suffix too; other labels, and nodes that are gone, do not', async () => {
+  const { doc } = await ghSnapshot([{ body: [ghIssue(1, { labels: ['bug', 'search_works'] }), ghIssue(2, { labels: ['reading_list·bookshelf'] }), ghIssue(3, { labels: ['bug', 'gone_node'] })] }, { body: [] }]);
+  assert.deepStrictEqual(doc.tasks.map((t) => t.node), ['search_works', 'reading_list', null]);
+  const v = viewWith(repo(), doc);
+  assert.deepStrictEqual(tasksOf(v, 'search_works'), [['bookshelf#1', 'idle']]);
+  assert.deepStrictEqual(v.unbound.map((t) => t.id), ['bookshelf#3']);
+});
+
+test('github: part of the issues is never returned: a page that fails, one that is not a list, or too many pages throw', async () => {
+  await assert.rejects(ghSnapshot([{ body: [ghIssue(1)] }, { status: 502, body: {} }]), /GitHub: HTTP 502/);
+  await assert.rejects(ghSnapshot([{ body: { message: 'hello' } }]), /GitHub: the answer is not a list of issues/);
+  await assert.rejects(ghSnapshot([{ body: [ghIssue(1)] }]), /GitHub: more than 50 pages/);
+});
+
+test('github: an error says what to do and never shows the token or the answer', async () => {
+  await assert.rejects(ghSnapshot([{ body: [] }], { env: {} }), /PURPOSE_TREE_GITHUB_TOKEN/);
+  for (const [status, says] of [[401, /not accepted/], [403, /rate limit/], [404, /acme\/bookshelf.*cannot see/], [410, /issues are turned off/], [429, /rate limit/]]) {
+    const err = await ghSnapshot([{ status, body: { message: 'bad gh_secret_5' } }], { env: { PURPOSE_TREE_GITHUB_TOKEN: 'gh_secret_5' } }).catch((e) => e);
+    assert.ok(err instanceof Error, `${status}`);
+    assert.match(err.message, says, `${status}`);
+    assert.doesNotMatch(err.message, /gh_secret_5|bad/, `${status}`);
+  }
+});
+
+test('github: the project is owner/repo; anything else is an error in the config, before a request is made', async () => {
+  const { ConfigError } = require(path.join(TRACKERS, 'common.cjs'));
+  for (const project of [undefined, 'bookshelf', 'acme/book/shelf', 'acme/..', 'acme/book?x=1', 7]) {
+    const fetch = fakeFetch([{ body: [] }]);
+    await assert.rejects(tracker('github').snapshot({ config: { tracker: 'github', github: { project } }, nodes: [], fetch, env: GH_ENV, now: NOW }), (e) => e instanceof ConfigError && /github\.project/.test(e.message), String(project));
+    assert.strictEqual(fetch.calls.length, 0);
+  }
+});
+
 // ---- local -----------------------------------------------------------------------------------
 test('local: tasks bound in the work file are the snapshot; a draft binding has no node; done is done', async () => {
   const dir = repo({ work: 'intake:\n  - id: "g1"\n    chose: "search_works"\n    tasks:\n      - "T-1"\n      - "T-2"\n  - id: "g2"\n    chose: "draft:offline"\n    tasks:\n      - "T-3"\ndone:\n  - task: "T-2"\n    node: "search_works"\n    on: 2026-12-18\n' });
@@ -288,6 +357,34 @@ test('gate (linear): the project can be named by its id (linear.project_id)', ()
   const dir = repo({ config: { tracker: 'linear', linear: { ...LINEAR.linear, project_id: 'p-uuid-1' } } });
   assert.strictEqual(gate(dir, linCreate({ project: 'p-uuid-1' })).status, 2);
   assert.strictEqual(gate(dir, linCreate({ project: 'p-uuid-1', labels: ['search_works'] })).status, 0);
+});
+
+const ghCreate = (input, tool = 'issue_write') => ({ tool_name: `mcp__github__${tool}`, tool_input: { ...(tool === 'issue_write' ? { method: 'create' } : {}), owner: 'acme', repo: 'bookshelf', title: 'x', ...input } });
+test('gate (github): a new issue in the repository needs a label that names a node of the tree, by either name of the create tool', () => {
+  const dir = repo({ config: GITHUB });
+  for (const tool of ['issue_write', 'create_issue']) {
+    const none = gate(dir, ghCreate({ labels: ['bug'], body: 'purpose: search_works' }, tool));
+    assert.strictEqual(none.status, 2, tool);
+    assert.match(none.stderr, /GitHub repository acme\/bookshelf.*"labels" naming one node.*search_works/s);
+    assert.doesNotMatch(none.stderr, /issues_granular/);
+    for (const labels of [['bug', 'search_works'], ['reading_list·bookshelf'], [{ name: 'search_works' }], 'bug, search_works']) assert.strictEqual(gate(dir, ghCreate({ labels }, tool)).status, 0, `${tool} ${JSON.stringify(labels)}`);
+  }
+  assert.strictEqual(gate(dir, ghCreate({ owner: 'Acme', repo: 'BookShelf' })).status, 2, 'GitHub does not tell names apart by case');
+});
+
+test('gate (github): the create tool that takes no labels is blocked with the way out', () => {
+  const r = gate(repo({ config: GITHUB }), ghCreate({}, 'create_issue'));
+  assert.strictEqual(r.status, 2);
+  assert.match(r.stderr, /issues_granular/);
+});
+
+test('gate (github): an update, another repository and another tool pass; an earlier name of the repository does not', () => {
+  const dir = repo({ config: { tracker: 'github', github: { ...GITHUB.github, aliases: ['acme/shelf'] } } });
+  assert.strictEqual(gate(dir, ghCreate({ method: 'update', issue_number: 3 })).status, 0);
+  assert.strictEqual(gate(dir, ghCreate({ repo: 'other' })).status, 0);
+  assert.strictEqual(gate(dir, { tool_name: 'mcp__github__issue_read', tool_input: { owner: 'acme', repo: 'bookshelf' } }).status, 0);
+  assert.strictEqual(gate(dir, { tool_name: 'mcp__linear__create_issue', tool_input: { title: 'x', project: 'Bookshelf' } }).status, 0, 'the tool of another tracker names no repository');
+  assert.strictEqual(gate(dir, ghCreate({ repo: 'shelf' })).status, 2);
 });
 
 // ---- one config file for several projects (--config) --------------------------------------------

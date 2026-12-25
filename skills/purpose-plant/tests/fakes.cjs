@@ -1,5 +1,5 @@
 'use strict';
-// A machine to set up on, all of it in temp folders: a home, a repo, and stand-ins for Linear and Asana
+// A machine to set up on, all of it in temp folders: a home, a repo, and stand-ins for Linear, Asana and GitHub
 // (fetch, replaced by a preload), herdr-app and launchctl (on PATH). Nothing here reaches the network, the
 // real home, a real panel or a real schedule.
 const fs = require('fs');
@@ -54,6 +54,15 @@ globalThis.fetch = async (url, opts = {}) => {
     save();
     return reply(200, { data: {} });
   }
+  if (u.host === 'api.github.com') {
+    const g = s.github, p = u.pathname.replace('/repos/acme/shelf', '');
+    if (opts.headers.Authorization !== ${JSON.stringify(`Bearer ${KEY}`)}) return reply(401, {});
+    if (method === 'GET' && !p) return reply(200, { full_name: 'acme/shelf', has_issues: true });
+    if (method === 'GET') return reply(200, u.searchParams.get('page') === '1' ? g[p.slice(1)] : []);
+    const l = { id: g.labels.length + 1, archived_at: null, ...JSON.parse(opts.body) };
+    g.labels.push(l); save();
+    return reply(201, l);
+  }
   if (url !== 'https://api.linear.app/graphql') throw new Error('unexpected url ' + url);
   if (opts.headers.Authorization !== ${JSON.stringify(KEY)}) return reply(401, {});
   const { query, variables: v } = JSON.parse(opts.body);
@@ -101,7 +110,7 @@ fs.writeFileSync(LOG, JSON.stringify(s));
 process.exit(code);
 `;
 
-function machine({ tree = TREE, herdr = true, key = true, jobKey = key, name = 'bookshelf', linear = {}, asana = null, setup = SETUP } = {}) {
+function machine({ tree = TREE, herdr = true, key = true, jobKey = key, name = 'bookshelf', linear = {}, asana = null, github = null, setup = SETUP } = {}) {
   const top = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'pt-setup-')));
   const at = (...p) => path.join(top, ...p);
   const dir = at(name), home = at('home'), bin = at('bin');
@@ -109,7 +118,7 @@ function machine({ tree = TREE, herdr = true, key = true, jobKey = key, name = '
   execFileSync('git', ['init', '-q'], { cwd: dir });
   if (tree) fs.writeFileSync(path.join(dir, 'purpose-tree.yaml'), tree);
   const state = at('linear.json');
-  fs.writeFileSync(state, JSON.stringify({ projects: [{ id: 'p1', name: 'Bookshelf', teams: [{ id: 't1', key: 'BK' }] }], labels: [], issues: [], ...linear, ...(asana ? { asana: { fields: [], tasks: [], writes: [], ...asana } } : {}) }));
+  fs.writeFileSync(state, JSON.stringify({ projects: [{ id: 'p1', name: 'Bookshelf', teams: [{ id: 't1', key: 'BK' }] }], labels: [], issues: [], ...linear, ...(asana ? { asana: { fields: [], tasks: [], writes: [], ...asana } } : {}), ...(github ? { github: { labels: [], issues: [], ...github } } : {}) }));
   fs.writeFileSync(at('preload.cjs'), PRELOAD(state));
   const node = `--require ${at('preload.cjs')}`;
   // What a login shell of a background job reads; the shell the human works in has its own environment (env).
@@ -123,7 +132,7 @@ function machine({ tree = TREE, herdr = true, key = true, jobKey = key, name = '
     fs.writeFileSync(path.join(app, 'installed.json'), JSON.stringify({ 'layout:main': {} }));
   }
   const env = { HOME: home, USER: 'x', SHELL: '/bin/sh', NODE_OPTIONS: node, PATH: [bin, path.dirname(process.execPath), '/usr/bin', '/bin', '/usr/sbin', '/sbin'].join(path.delimiter) };
-  if (key) env[asana ? 'ASANA_TOKEN' : 'LINEAR_API_KEY'] = KEY;
+  if (key) env[github ? 'PURPOSE_TREE_GITHUB_TOKEN' : asana ? 'ASANA_TOKEN' : 'LINEAR_API_KEY'] = KEY;
   const outputs = [];
   const run = (args, { extra = {}, cwd = dir } = {}) => {
     const r = spawnSync(process.execPath, [setup, ...args], { cwd, env: { ...env, ...extra }, encoding: 'utf8' });

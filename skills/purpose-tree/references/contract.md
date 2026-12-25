@@ -48,12 +48,12 @@ writes the file; `view.cjs --tasks tasks.json` reads it.
 
 A tool has its own words; the tracker turns them into the four. The first line that fits wins:
 
-| State | Means | linear | asana | local |
-|---|---|---|---|---|
-| `done` | Finished, or dropped | type `completed`, `canceled`, `duplicate` | completed | recorded with `tasks.cjs done` |
-| `waiting` | Stopped until a person answers | has the `waiting_label` | has the `waiting_tag` | never: an open decision card makes it `waiting` in the view |
-| `active` | Someone has started it | type `started` | in one of the `started_sections` | never: the work file does not record progress |
-| `idle` | Everything else | type `unstarted`, `backlog`, `triage` | every other section | not done |
+| State | Means | linear | asana | github | local |
+|---|---|---|---|---|---|
+| `done` | Finished, or dropped | type `completed`, `canceled`, `duplicate` | completed | closed | recorded with `tasks.cjs done` |
+| `waiting` | Stopped until a person answers | has the `waiting_label` | has the `waiting_tag` | has the `waiting_label` | never: an open decision card makes it `waiting` in the view |
+| `active` | Someone has started it | type `started` | in one of the `started_sections` | status In progress or In review, or has one of the `started_labels` | never: the work file does not record progress |
+| `idle` | Everything else | type `unstarted`, `backlog`, `triage` | every other section | every other open issue | not done |
 
 When your tool has a word that fits none of them, pass it on as it is: it shows as `idle` with a warning, and nobody
 takes it for work that is moving.
@@ -71,8 +71,9 @@ A task names its purpose with the tracker's own field, never with text in its de
 | local | the `chose` of the purpose-work intake the task is bound to | `{"tracker": "local"}` |
 | linear | a label in the `label_group` group named `<node id>` or `<node id>·<anything>` (Linear wants label names unique per team; the suffix tells two trees apart; the setup takes one that is not the project's name, or in `aliases`, for another project's) | `{"tracker": "linear", "linear": {"project": "<project name>", "label_group": "Purpose", "waiting_label": "needs-decision"}}` |
 | asana | a single-select custom field whose option names are node ids | `{"tracker": "asana", "asana": {"project": "<project gid>", "field": "Purpose", "field_gid": "<field gid>", "options": {"<option gid>": "<node id>"}, "started_sections": ["Doing"], "waiting_tag": "needs-decision"}}` |
+| github | a label named `<node id>` or `<node id>·<anything>`; GitHub has no label groups, so a label is a purpose when its id is in the tree | `{"tracker": "github", "github": {"project": "<owner>/<repo>", "waiting_label": "needs-decision", "started_labels": ["in progress"]}}` |
 
-Linear and Asana snapshots hold open tasks only; done work is recorded by purpose-work (`tasks.cjs done`).
+Linear, Asana and GitHub snapshots hold open tasks only; done work is recorded by purpose-work (`tasks.cjs done`).
 Linear's optional `milestones` (names or ids) limits the tree to issues in those milestones.
 For the gate, Linear also takes `project_id`, `aliases` (more ids or names of the project) and `labels`
 (`{"<label id>": "<node id>"}`): calls may name the project and the labels by id.
@@ -90,7 +91,7 @@ The other settings are the tracker's own; its README lists them. A tracker leave
 
 The gate can also read one file for several
 projects, `{"projects": [{"tree": "<folder or file>", "tracker": …}]}`: see the gate's README. Tokens come only from environment
-variables (`LINEAR_API_KEY`, `ASANA_TOKEN`, or the name in `token_env`); a read-only token is
+variables (`LINEAR_API_KEY`, `ASANA_TOKEN`, `PURPOSE_TREE_GITHUB_TOKEN`, or the name in `token_env`); a read-only token is
 enough, and no error message carries it.
 
 ## The check results

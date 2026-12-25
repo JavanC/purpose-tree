@@ -110,15 +110,15 @@ When a task cannot go on without a person's decision, use [purpose-decide](../pu
 ## Trackers and the gate
 
 A task names its purpose with the tracker's own field, never with text in its description: a label
-`<node id>` (or `<node id>·<suffix>`) in the Purpose group on Linear, the Purpose field on Asana, the
+`<node id>` (or `<node id>·<suffix>`) in the Purpose group on Linear, a label of that name on GitHub, the Purpose field on Asana, the
 intake's `chose` for the local work file. When you create a task in a tracker, set that field to the node
 chosen in Step 2.
 
 - `node <this-skill>/scripts/snapshot.cjs --out tasks.json` asks the tracker named in
-  `purpose-tree.tracker.json` (`local`, `linear`, `asana`) for its tasks and writes the snapshot the view
-  reads. Tokens come from env vars only (`LINEAR_API_KEY`, `ASANA_TOKEN`). Exit 0 written, 1 config or fetch
+  `purpose-tree.tracker.json` (`local`, `linear`, `asana`, `github`) for its tasks and writes the snapshot the view
+  reads. Tokens come from env vars only (`LINEAR_API_KEY`, `ASANA_TOKEN`, `PURPOSE_TREE_GITHUB_TOKEN`). Exit 0 written, 1 config or fetch
   error, 2 no tree, 3 no tracker config, 4 tree unparseable.
-- `adapters/gates/claude-code/gate.cjs` is a Claude Code PreToolUse hook: it blocks a new Linear or Asana task
+- `adapters/gates/claude-code/gate.cjs` is a Claude Code PreToolUse hook: it blocks a new Linear, Asana or GitHub task
   in the configured project whose purpose field names no node of the tree. Setup: `adapters/gates/claude-code/README.md`.
 - One project, or tasks created only from inside each project's own folder: the config stays at each repo's
   root and the hook in that project's `.claude/settings.json`. Nothing more is needed.

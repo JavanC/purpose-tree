@@ -60,6 +60,7 @@ Tasks stay in the tool you already use. Supported today:
 | [local work file](skills/purpose-work/adapters/trackers/local/README.md) | `/pt-grow` writes the task to `purpose-tree.work.yaml` in the repo as it ties it. Nothing to set up. |
 | [Linear](skills/purpose-work/adapters/trackers/linear/README.md) | A label on the task, named after the purpose id. |
 | [Asana](skills/purpose-work/adapters/trackers/asana/README.md) | A single-select custom field on the task, whose options are the purpose ids. |
+| [GitHub Issues](skills/purpose-work/adapters/trackers/github/README.md) | A label on the issue, named after the purpose id. |
 
 `/pt-plant` sets these up for you: once you agree, your agent makes the labels or the field, and keeps them in line when the tree changes. How to do it by hand is in each one's README. To connect another tool, add a folder that writes the same `tasks.json`; the format is in [the contract](skills/purpose-tree/references/contract.md).
 
@@ -77,7 +78,7 @@ Tasks stay in the tool you already use. Supported today:
    ```
 
 2. In your project's git repo, open your agent and type `/pt-plant`. It drafts the tree from your code, and you confirm it.
-3. Answer up to three questions: where your tasks live, whether to block new tasks that name no purpose, and whether you want the panel in [Herdr](https://herdr.dev), an app for working with agents. Linear and Asana need an API key that may write in your environment; it tells you where to put it if there is none.
+3. Answer up to three questions: where your tasks live, whether to block new tasks that name no purpose, and whether you want the panel in [Herdr](https://herdr.dev), an app for working with agents. Linear, Asana and GitHub need an API key that may write in your environment; it tells you where to put it if there is none.
 
 It shows every change before making it, then checks each part. Run `/pt-plant` again at any time to set up what is missing; it does not touch the tree.
 
