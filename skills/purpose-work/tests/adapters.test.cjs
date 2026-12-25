@@ -424,6 +424,20 @@ test('gate (asana): each created task in the project needs the purpose field set
   assert.strictEqual(call([{ name: 'a', project_id: '999' }]).status, 0);
 });
 
+test('gate (asana): custom_fields as a JSON string counts like the object; anything that is not a JSON object is no field', () => {
+  const dir = repo({ config: { tracker: 'asana', asana: { project: '111', field: 'Purpose', field_gid: 'F1', options: { O1: 'search_works' } } } });
+  const call = (custom_fields) => gate(dir, { tool_name: 'mcp__asana__create_tasks', tool_input: { default_project: '111', tasks: [{ name: 'a', custom_fields }] } }).status;
+  for (const ok of [{ F1: 'O1' }, { F1: 'search_works' }, { Purpose: 'O1' }]) assert.strictEqual(call(JSON.stringify(ok)), 0, JSON.stringify(ok));
+  for (const no of [{}, { Other: 'O1' }, { F1: null }, { F1: 'O9' }, { F1: 'no_such_node' }]) assert.strictEqual(call(JSON.stringify(no)), 2, JSON.stringify(no));
+  for (const no of ['', '{"F1":"O1"', 'search_works', 'null', '[]', '["O1"]', '1', '"O1"', JSON.stringify(JSON.stringify({ F1: 'O1' }))]) assert.strictEqual(call(no), 2, no);
+  // The setup tries the gate with a call of the same shape as a real one.
+  const { sample } = require(path.join(__dirname, '..', 'adapters', 'trackers', 'asana', 'setup.cjs'));
+  const config = { asana: { project: '111', field_gid: 'F1' } };
+  assert.strictEqual(typeof sample(config, 'search_works').tool_input.tasks[0].custom_fields, 'string');
+  assert.strictEqual(gate(dir, sample(config, 'search_works')).status, 0);
+  assert.strictEqual(gate(dir, sample(config, null)).status, 2);
+});
+
 // ---- a tracker someone else adds: one new folder, no change to the code around it ----------------
 const FAKE = `'use strict';
 const path = require('path');

@@ -199,7 +199,7 @@ const describe = (c) => (c.field ? `${c.name} (single-select field, in this proj
 
 function sample(config, node) {
   const c = config.asana;
-  return { tool_name: 'mcp__asana__create_tasks', tool_input: { tasks: [{ name: 'gate check', project_id: String(c.project), custom_fields: node ? { [c.field_gid || c.field || 'Purpose']: node } : {} }] } };
+  return { tool_name: 'mcp__asana__create_tasks', tool_input: { tasks: [{ name: 'gate check', project_id: String(c.project), custom_fields: JSON.stringify(node ? { [c.field_gid || c.field || 'Purpose']: node } : {}) }] } };
 }
 
 module.exports = { plan, apply, describe, sample, keyEnv, projectGid };
