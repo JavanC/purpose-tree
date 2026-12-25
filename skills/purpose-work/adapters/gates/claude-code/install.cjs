@@ -152,9 +152,16 @@ function check({ root, home, file, env, blocked, allowed }) {
   const { doc } = readSettings(file);
   const [hit] = Object.values(TOOLS).flatMap((tools) => find(doc, { tools }, { root, home })).filter((x) => !x.wrong);
   if (!hit) return { ok: false, ran: `looked for the hook in ${file}`, result: 'the hook is not there' };
-  const run = (call) => spawnSync('sh', ['-c', hit.hook.command], { cwd: root, encoding: 'utf8', timeout: 30000, env: { ...env, HOME: home, CLAUDE_PROJECT_DIR: root }, input: JSON.stringify({ cwd: root, hook_event_name: 'PreToolUse', ...call }) });
-  const no = run(blocked), yes = run(allowed);
-  const ok = no.status === 2 && yes.status === 0;
+  // The hook for a program runs the same script, so the same two calls show that it starts and finds the tree.
+  const forPrograms = KINDS.flatMap(hooksFor).filter((need) => need.program).flatMap((need) => find(doc, need, { root, home }));
+  const run = (command, call) => spawnSync('sh', ['-c', command], { cwd: root, encoding: 'utf8', timeout: 30000, env: { ...env, HOME: home, CLAUDE_PROJECT_DIR: root }, input: JSON.stringify({ cwd: root, hook_event_name: 'PreToolUse', ...call }) });
+  let no, yes, ok = true;
+  for (const command of new Set([hit, ...forPrograms].map((x) => x.hook.command))) {
+    if (!ok) break;
+    no = run(command, blocked);
+    yes = run(command, allowed);
+    ok = no.status === 2 && yes.status === 0;
+  }
   return { ok, ran: 'the hook, on two made-up calls',
     result: ok ? 'a new task with no purpose was blocked, one with a purpose was let through' : `expected exit 2 and 0, got ${no.status} and ${yes.status}: ${`${no.stderr}${yes.stderr}`.trim().split('\n')[0]}` };
 }

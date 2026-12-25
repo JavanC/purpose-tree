@@ -819,6 +819,7 @@ test('gate (github): the repository is the one gh takes: --repo, GH_REPO, then t
   assert.strictEqual(ghGate(ghRepo({}), c).status, 0, 'no remote: gh creates nothing');
   const two = { origin: 'git@github.com:me/bookshelf.git', upstream: 'ssh://git@github.com/acme/bookshelf.git' };
   assert.strictEqual(ghGate(ghRepo(two), c).status, 2, 'gh takes upstream before origin');
+  assert.strictEqual(ghGate(ghRepo({ origin: two.upstream, upstream: two.origin }), c).status, 0, 'so this one goes to the other repository');
   const chosen = ghRepo(two);
   execFileSync('git', ['config', 'remote.origin.gh-resolved', 'base'], { cwd: chosen });
   assert.strictEqual(ghGate(chosen, c).status, 0, 'gh repo set-default');

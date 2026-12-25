@@ -322,6 +322,21 @@ test('gate: a hook of the human\'s that covers every Bash command, or every tool
   for (const h of [all, every]) assert.strictEqual(repo(h).plan('github').state, 'already');
 });
 
+test('gate: the setup tries the hook for gh as well: one that does not run is not reported as working', () => {
+  const { sample } = require(path.join(A, 'trackers', 'github', 'setup.cjs'));
+  const config = { tracker: 'github', github: { project: 'acme/shelf' } };
+  const look = (ghCommand) => {
+    const h = hook(`node ${GATE}`);
+    h.hooks.PreToolUse.push({ matcher: 'Bash', hooks: [{ type: 'command', if: 'Bash(gh *)', command: ghCommand }] });
+    const { root, home } = repo(h);
+    fs.writeFileSync(path.join(root, 'purpose-tree.yaml'), 'version: "3.0"\nroot:\n  id: root\n  purpose: Readers find books.\n');
+    fs.writeFileSync(path.join(root, 'purpose-tree.tracker.json'), JSON.stringify(config));
+    return gate.check({ root, home, file: path.join(root, '.claude', 'settings.json'), env: process.env, blocked: sample(config, null), allowed: sample(config, 'root') });
+  };
+  assert.strictEqual(look(`node ${GATE}`).ok, true, 'control');
+  assert.strictEqual(look(`no-such-node ${GATE}`).ok, false);
+});
+
 test('gate: install.cjs prints the hook for gh too in a project on github, or when github is named', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pt-print-'));
   const print = (...a) => shape(spawnSync('node', [path.join(A, 'gates', 'claude-code', 'install.cjs'), ...a], { encoding: 'utf8', cwd: dir, env: { ...process.env, HOME: dir } }).stdout);

@@ -47,6 +47,7 @@ By hand: make one label per purpose, named `<node id>`, and put `purpose-tree.tr
 - **A removed label is archived, not deleted.** When the purpose comes back, the setup takes it out of the archive.
 - **Capitals**: `Search` and `search` are one label to GitHub, but two ids to the tree. The setup stops and asks you to
   rename it.
+- **Length**: GitHub takes a label name of 50 characters at most, so a node id cannot be longer.
 - `<node id>·<anything>` works as well, but the setup makes only plain names. Use one repository for one tree.
 
 ## What the snapshot shows
