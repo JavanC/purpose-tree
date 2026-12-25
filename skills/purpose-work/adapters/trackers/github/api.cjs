@@ -17,6 +17,12 @@ function repoName(text) {
   return owner && !/^\.+$/.test(repo) ? `${owner}/${repo}` : null;
 }
 
+// The same, also from an address of the repository, as the browser, git or gh gives it.
+function repoAt(text) {
+  const bare = String(text).trim().replace(/^(https?:\/\/|ssh:\/\/)?(git@)?(www\.)?github\.com[/:]/i, '').replace(/[?#].*$/, '');
+  return repoName(bare.split('/').slice(0, 2).join('/').replace(/\.git$/, ''));
+}
+
 function settings(config) {
   const c = (config && config.github) || {};
   const project = repoName(c.project);
@@ -58,4 +64,4 @@ function client({ config, env, fetch, project }) {
   return { ask, all };
 }
 
-module.exports = { KEY_ENV, same, repoName, settings, client };
+module.exports = { KEY_ENV, same, repoAt, settings, client };

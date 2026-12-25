@@ -8,7 +8,9 @@
 // purpose when the id in its name is in the tree.
 const path = require('path');
 const { labelNode } = require(path.join(__dirname, '..', 'common.cjs'));
+const { UNKNOWN } = require(path.join(__dirname, '..', 'shell.cjs'));
 const { same, settings, client } = require(path.join(__dirname, 'api.cjs'));
+const { newIssue } = require(path.join(__dirname, 'gh.cjs'));
 
 const nameOf = (l) => String((l && typeof l === 'object' ? l.name : l) || '');
 
@@ -36,17 +38,25 @@ async function snapshot({ config, nodes = [], fetch = globalThis.fetch, env = pr
 // github-mcp-server: issue_write from v0.20.0 (it updates too), create_issue before that. With its flag
 // issues_granular on, a newer server has a create_issue again, one that takes no labels.
 const createTools = ['issue_write', 'create_issue'];
+const createCommands = { gh: newIssue };
 
-// For the gate: a call of one of createTools that creates an issue in the configured repository → the labels it
-// carries; anything else → null.
+// For the gate: a call of one of createTools, or what newIssue read in a gh command, that creates an issue in the
+// configured repository → the labels it carries; anything else → null.
 function createCall(toolName, input, config) {
   const s = settings(config);
   if (!input || typeof input !== 'object' || input.method === 'update') return null;
-  if (![s.project, ...s.aliases].some((p) => same(p, `${input.owner}/${input.repo}`))) return null;
+  const ours = (project) => [s.project, ...s.aliases].some((p) => same(p, project));
+  const where = `GitHub repository ${s.project}`;
+  if (toolName === 'gh') {
+    if (input.project && !ours(input.project)) return null;
+    const how = `${input.project ? '' : 'If the issue is for another repository, name that one with --repo. If not: '}${input.labels.some((l) => l.includes(UNKNOWN)) ? 'Write the label out in the command, not as a variable or the output of another command: ' : ''}Add --label`;
+    return [{ task: 0, name: input.title && input.title.replaceAll(UNKNOWN, '…'), labels: input.labels, where, how, ...(input.project ? {} : { unsure: true }) }];
+  }
+  if (!ours(`${input.owner}/${input.repo}`)) return null;
   const given = typeof input.labels === 'string' ? input.labels.split(',') : input.labels || []; // the first servers took "a,b"
   const bare = toolName.endsWith('__create_issue') && input.labels === undefined;
-  return [{ task: 0, name: nameOf(input.title), labels: [...given].map((l) => nameOf(l).trim()).filter(Boolean), where: `GitHub repository ${s.project}`,
+  return [{ task: 0, name: nameOf(input.title), labels: [...given].map((l) => nameOf(l).trim()).filter(Boolean), where,
     how: `${bare ? 'If this tool takes no labels, turn off issues_granular in the GitHub MCP server, which then has issue_write. ' : ''}Put a label in "labels"` }];
 }
 
-module.exports = { snapshot, createTools, createCall };
+module.exports = { snapshot, createTools, createCommands, createCall };

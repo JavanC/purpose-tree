@@ -229,6 +229,7 @@ by habit the key of the tracker's own settings there. In it:
 | `snapshot({root, config, nodes, env, fetch, now})` | yes | async → a task snapshot of the open tasks. `root` is the repo, `config` the whole config file, `nodes` an array of the ids in the tree: where labels are one flat list, they say which label is the purpose. `snapshot.cjs` always gives all six; a test gives its own `fetch` and `now`, so use those and not the global ones. |
 | `createTools` | to be guarded by a gate | The names of the MCP tools that create a task, without `mcp__<server>__`: `['create_issue']`. |
 | `createCall(toolName, input, config)` | with `createTools` | Called only for those tools, with the full name (`mcp__<server>__create_issue`). The tasks the call creates in the configured project, or `null` when it creates none there (an update, another project). |
+| `createCommands` | when a program creates tasks from a shell too | `{ <program>: (args, {cwd, env}) => input }`. The gate gives it the words after the program's name (`gh issue create …`), the folder it runs in and the variables it sees. It returns an `input` for `createCall`, which then gets the program's name as `toolName`; or `null` when the command creates no task, which must not need the config. A part of a word that only running the command would show is the character `UNKNOWN` of `trackers/shell.cjs`; an unknown folder is `null`. |
 
 `createCall` returns one entry per task:
 
@@ -283,7 +284,7 @@ brings the hook's matcher up to date.
 
 - **View**: a folder under `views/` that reads the snapshot through `contract.cjs`, or reads
   `view.cjs --json` (above), which already joins tree, tasks, checks and cards.
-- **Gate**: a folder under `gates/` that calls the tracker's `createCall` for its `createTools` and checks the
+- **Gate**: a folder under `gates/` that calls the tracker's `createCall` for its `createTools` and `createCommands` (`createsOf` in `trackers/common.cjs` finds both in a tool call) and checks the
   labels against the tree's node ids.
 
 ## The version of a file

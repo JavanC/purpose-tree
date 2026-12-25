@@ -210,7 +210,7 @@ test('snapshot.cjs: writes the configured tracker\'s snapshot; no config exits 3
 });
 
 // ---- gate ----------------------------------------------------------------------------------------
-const gate = (dir, payload) => run(GATE, [], { input: JSON.stringify({ cwd: dir, ...payload }) });
+const gate = (dir, payload, opts) => run(GATE, [], { input: JSON.stringify({ cwd: dir, ...payload }), ...opts });
 const linCreate = (input) => ({ tool_name: 'mcp__linear__save_issue', tool_input: { title: 'x', project: 'Bookshelf', ...input } });
 
 test('gate (linear): a new issue in the tree\'s project needs a purpose label of a node in the tree; a 目的： line does not count', () => {
@@ -672,7 +672,8 @@ test('contract: every tracker declares the tools it guards, under a name the con
   const folders = fs.readdirSync(TRACKERS).filter((d) => fs.statSync(path.join(TRACKERS, d)).isDirectory()).sort();
   assert.deepStrictEqual(KINDS, folders, 'a folder name of a-z, 0-9 and -, with a tracker.cjs in it');
   for (const k of KINDS) {
-    const { createCall, createTools } = tracker(k);
+    const { createCall, createTools, createCommands } = tracker(k);
+    for (const read of Object.values(createCommands || {})) assert.ok(createCall && read([], { cwd: os.tmpdir(), env: {} }) === null, `${k}: a command with no arguments creates nothing`);
     assert.strictEqual(typeof createCall === 'function', Array.isArray(createTools) && createTools.length > 0, `${k}: createCall and createTools come together`);
     for (const name of createTools || []) assert.match(name, /^[\w-]+$/, k);
     if (createCall) assert.throws(() => createCall(`mcp__x__${createTools[0]}`, {}, { tracker: k }), ConfigError, k);
@@ -765,4 +766,96 @@ test('linear: createCall gives the task\'s name; a state type Linear adds later 
   const warnings = [];
   assert.deepStrictEqual(validateSnapshot(doc, warnings).map((x) => x.state), ['idle']);
   assert.match(warnings.join('\n'), /B-1.*"someday"/);
+});
+
+// ---- a task created by a command: gh issue create ------------------------------------------------
+const bash = (command) => ({ tool_name: 'Bash', tool_input: { command } });
+const ghRepo = (remotes = { origin: 'https://github.com/acme/bookshelf.git' }, config = GITHUB) => {
+  const dir = repo({ config });
+  for (const [name, url] of Object.entries(remotes)) execFileSync('git', ['remote', 'add', name, url], { cwd: dir });
+  return dir;
+};
+const NO_REPO = { ...process.env, GH_REPO: '' };
+const ghGate = (dir, command, env = {}) => gate(dir, bash(command), { env: { ...NO_REPO, ...env } });
+
+test('gate (github): gh issue create needs --label with a node of the tree', () => {
+  const dir = ghRepo();
+  const none = ghGate(dir, 'gh issue create --title "Fix it" --body "purpose: search_works"');
+  assert.strictEqual(none.status, 2);
+  assert.match(none.stderr, /GitHub repository acme\/bookshelf.*--label naming one node.*search_works/s);
+  const blocked = ['gh issue new -t x -b y', 'gh issue create -t x -l bug', 'gh issue -R acme/bookshelf create -t x', 'cd . && gh issue create -t x', 'GH_DEBUG=1 gh issue create -t x',
+    'url=$(gh issue create -t x -b y)', 'echo "`gh issue create -t x`"', 'if true; then gh issue create -t x; fi', '(gh issue create -t x)', 'gh issue create \\\n  --title x \\\n  --body y',
+    'gh issue create -t x -b "--label search_works"', 'gh issue create -t x # --label search_works', 'gh issue list | cat; gh issue create -t x 2>&1 | tail -1',
+    'gh issue create -t x --body "$(cat <<\'EOF\'\nit\'s --label search_works\nEOF\n)"', 'gh issue create -t x -F - <<EOF\n--label search_works\nEOF'];
+  for (const c of blocked) assert.strictEqual(ghGate(dir, c).status, 2, c);
+  const passed = ['gh issue create -t x --label search_works', 'gh issue create -t x --label=search_works', 'gh issue create -t x -lsearch_works', 'gh issue create -t x -l bug,search_works',
+    'gh issue create -t x -l bug -l "reading_list·bookshelf"', 'gh issue create --label \'search_works\' -t "a; b"', 'L=search_works; gh issue create -t x -l "$L"', 'gh issue create -t x \\\n -l search_works',
+    'gh issue create -t x --body "$(cat <<\'EOF\'\nit\'s here; gh issue create\nEOF\n)" --label search_works'];
+  for (const c of passed) { const r = ghGate(dir, c); assert.strictEqual(r.status, 0, `${c}\n${r.stderr}`); }
+});
+
+test('gate (github): a command that creates no issue passes, whatever it says, and also when the config is broken', () => {
+  const calls = ['gh issue list', 'gh issue edit 3 --title x', 'gh pr create -t x', 'gh issue create --help', 'gh issue create --web -t x', 'echo gh issue create', 'git commit -m "gh issue create"',
+    'cat > notes.md <<\'EOF\'\ngh issue create -t x\nEOF', '# gh issue create', 'ls', '', 'gh "', 'gh $(', 'gh `', 'gh <<', 'gh ${', "gh $'", 'gh a\\', 'gh )'];
+  const [good, broken] = [ghRepo(), ghRepo(undefined, '{')];
+  for (const c of calls) for (const dir of [good, broken]) { const r = ghGate(dir, c); assert.strictEqual(r.status, 0, `${c}\n${r.stderr}`); }
+  assert.strictEqual(gate(good, { tool_name: 'Bash', tool_input: {} }).status, 0);
+  assert.strictEqual(gate(good, { ...bash('gh issue create -t x'), tool_name: 'BashOutput' }).status, 0);
+  assert.match(ghGate(broken, 'gh issue create -t x').stderr, /does not parse/);
+});
+
+test('gate (github): the repository is the one gh takes: --repo, GH_REPO, then the remotes of the folder it runs in', () => {
+  const ours = ghRepo();
+  const other = ghRepo({ origin: 'git@github.com:acme/other.git' });
+  const c = 'gh issue create -t x';
+  for (const to of ['-R acme/other', '--repo https://github.com/acme/other', '-R ghe.example/acme/bookshelf']) assert.strictEqual(ghGate(ours, `${c} ${to}`).status, 0, to);
+  for (const to of ['-R Acme/BookShelf', '--repo=github.com/acme/bookshelf', '--repo https://github.com/acme/bookshelf']) assert.strictEqual(ghGate(other, `${c} ${to}`).status, 2, to);
+  assert.strictEqual(ghGate(ours, c, { GH_REPO: 'acme/other' }).status, 0);
+  assert.strictEqual(ghGate(other, `GH_REPO=acme/bookshelf ${c}`).status, 2);
+  assert.strictEqual(ghGate(other, `export GH_REPO=acme/bookshelf; ${c}`).status, 2);
+  assert.strictEqual(ghGate(other, c).status, 0);
+  assert.strictEqual(ghGate(ours, `cd ${other} && ${c}`).status, 0);
+  assert.strictEqual(ghGate(ours, `(cd ${other}; ls); ${c}`).status, 2, 'a subshell keeps its folder to itself');
+  assert.strictEqual(ghGate(ghRepo({}), c).status, 0, 'no remote: gh creates nothing');
+  const two = { origin: 'git@github.com:me/bookshelf.git', upstream: 'ssh://git@github.com/acme/bookshelf.git' };
+  assert.strictEqual(ghGate(ghRepo(two), c).status, 2, 'gh takes upstream before origin');
+  const chosen = ghRepo(two);
+  execFileSync('git', ['config', 'remote.origin.gh-resolved', 'base'], { cwd: chosen });
+  assert.strictEqual(ghGate(chosen, c).status, 0, 'gh repo set-default');
+});
+
+test('gate (github): what a command does not show is not guessed: the refusal says how to write it', () => {
+  const dir = ghRepo();
+  const label = ghGate(dir, 'gh issue create -t x -l "$(pick)"');
+  assert.strictEqual(label.status, 2);
+  assert.match(label.stderr, /Write the label out/);
+  for (const c of ['gh issue create -t x -R "$(pick)"', 'cd "$(pick)" && gh issue create -t x', 'cd not-there-yet && gh issue create -t x']) {
+    const r = ghGate(dir, c);
+    assert.strictEqual(r.status, 2, c);
+    assert.match(r.stderr, /another repository.*--repo/s, c);
+    assert.strictEqual(ghGate(dir, `${c} -l search_works`).status, 0, c);
+  }
+});
+
+test('gate (github): each issue a command creates is judged, also with --config', () => {
+  const dir = ghRepo();
+  const [good, bad] = ['gh issue create -t one -l search_works', 'gh issue create -t two'];
+  assert.strictEqual(ghGate(dir, `${good}; ${good}`).status, 0);
+  const no = ghGate(dir, `${good} && ${bad}`);
+  assert.strictEqual(no.status, 2);
+  assert.match(no.stderr, /"two"/);
+  assert.doesNotMatch(no.stderr, /"one"/);
+  const file = shared([{ tree: repo(), tracker: 'github', github: { project: 'acme/shop' } }]);
+  const call = (command) => gateWith(file, dir, bash(command), { env: NO_REPO });
+  assert.strictEqual(call(`${good} -R acme/shop; ${good}`).status, 0);
+  assert.strictEqual(call(`${bad} -R acme/shop; ${good}`).status, 2, 'the shared file guards the first');
+  assert.strictEqual(call(`${good} -R acme/shop; ${bad}`).status, 2, "the repo's own config guards the second");
+});
+
+test('gate: a project on another tracker is not concerned by commands', () => {
+  for (const config of [LINEAR, { tracker: 'asana', asana: { project: '111', field: 'Purpose' } }, { tracker: 'local' }]) {
+    const dir = ghRepo(undefined, config);
+    for (const c of ['gh issue create -t x', 'gh issue create -t x -R acme/bookshelf', 'ls']) assert.strictEqual(ghGate(dir, c).status, 0, `${config.tracker}: ${c}`);
+  }
+  assert.strictEqual(gate(repo({ config: LINEAR }), linCreate({})).status, 2, 'control: its own tool still is');
 });

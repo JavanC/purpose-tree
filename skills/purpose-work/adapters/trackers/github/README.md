@@ -65,13 +65,18 @@ node <purpose-work>/scripts/snapshot.cjs --out tasks.json
 
 ## The gate
 
-With the Claude Code gate ([`gates/claude-code`](../../gates/claude-code/README.md)), an agent that uses the
-[GitHub MCP server](https://github.com/github/github-mcp-server) cannot create an issue in this repository without a label
-that names a node of the tree. It checks `issue_write` (server v0.20.0 and later) and `create_issue` (before that).
+With the Claude Code gate ([`gates/claude-code`](../../gates/claude-code/README.md)), an agent cannot create an issue in
+this repository without a label that names a node of the tree. It checks:
 
-- **`gh issue create` is not checked**, nor is `gh api` or the website. Such an issue shows up in the view, apart from the
-  purposes.
-- With the server's flag `issues_granular` on, `create_issue` takes no labels, so the gate blocks every new issue. Turn
+- the command `gh issue create`: the purpose goes in `--label <node id>`. The repository is the one `gh` takes: `--repo`,
+  then `GH_REPO`, then the remotes of the folder.
+- the [GitHub MCP server](https://github.com/github/github-mcp-server): `issue_write` (v0.20.0 and later) and
+  `create_issue` (before that).
+
+What to know:
+
+- **Not checked**: `gh api`, `gh issue create --web`, `curl`, a script that runs `gh`, and the website. Such an issue shows
+  up in the view, apart from the purposes.- With the server's flag `issues_granular` on, `create_issue` takes no labels, so the gate blocks every new issue. Turn
   that flag off.
 - GitHub drops the labels of a new issue, and says nothing, when its author has no write access to the repository. The gate
   cannot see that. The issue shows up apart from the purposes.

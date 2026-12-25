@@ -5,17 +5,15 @@
 const path = require('path');
 const { LABEL_SEP, labelNode } = require(path.join(__dirname, '..', 'common.cjs'));
 const { planEdits, inOrder, mapAfter, mapWithout, describeEdit } = require(path.join(__dirname, '..', 'edits.cjs'));
-const { KEY_ENV, same, repoName, client } = require(path.join(__dirname, 'api.cjs'));
+const { KEY_ENV, same, repoAt, client } = require(path.join(__dirname, 'api.cjs'));
 
 const COLOR = '1f7a4d';
 const DESCRIPTION = 'A purpose in the purpose tree of this repository';
 
 const keyEnv = (config) => (config && config.github && config.github.token_env) || KEY_ENV;
 
-// "<owner>/<repo>", from that or from an address of the repository, as the browser or git gives it.
 function projectName(given) {
-  const bare = String(given).trim().replace(/^(https?:\/\/|ssh:\/\/)?(git@)?(www\.)?github\.com[/:]/i, '').replace(/[?#].*$/, '');
-  const name = repoName(bare.split('/').slice(0, 2).join('/').replace(/\.git$/, ''));
+  const name = repoAt(given);
   if (!name) throw new Error(`"${given}" is not a GitHub repository; pass --project <owner>/<repo>, or its link`);
   return name;
 }
@@ -45,7 +43,7 @@ async function plan({ config, opts = {}, nodes, env, fetch }) {
   // GitHub answers for a repository that was renamed or moved under its old name too, and says the new one.
   const nameNow = async (project) => {
     const r = await at(project).ask('GET', '');
-    if (!r || !repoName(r.full_name)) throw new Error('GitHub: the answer does not say which repository it is');
+    if (!r || !r.full_name || !repoAt(r.full_name)) throw new Error('GitHub: the answer does not say which repository it is');
     if (r.has_issues === false) throw new Error(`issues are turned off in ${r.full_name}; turn them on in its settings, then run the setup again`);
     return r.full_name;
   };

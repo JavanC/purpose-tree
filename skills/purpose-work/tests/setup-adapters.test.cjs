@@ -185,7 +185,7 @@ function repo(settings, { local, user } = {}) {
     fs.mkdirSync(path.join(d, '.claude'), { recursive: true });
     fs.writeFileSync(path.join(d, '.claude', f), JSON.stringify(s));
   }
-  return { root, home, plan: () => gate.plan({ root, home, tracker: 'linear' }) };
+  return { root, home, plan: (tracker = 'linear') => gate.plan({ root, home, tracker }) };
 }
 const GATE = path.join(A, 'gates', 'claude-code', 'gate.cjs');
 const hook = (command, matcher = gate.MATCHER) => ({ hooks: { PreToolUse: [{ matcher, hooks: [{ type: 'command', command }] }] } });
@@ -278,6 +278,58 @@ test('asana: with no key, options the config knows are not asked for again', asy
   const more = (await look(['root', 'search', 'covers'])).yours;
   assert.match(more, /covers/);
   assert.doesNotMatch(more, /add a single-select field|search/);
+});
+
+// ---- the second hook, for a tracker whose tasks a command creates (github: gh)
+const GH_HOOK = { matcher: 'Bash', if: 'Bash(gh *)' };
+const shape = (text) => JSON.parse(text).hooks.PreToolUse.map((g) => ({ matcher: g.matcher, ...(g.hooks[0].if ? { if: g.hooks[0].if } : {}) }));
+
+test('gate: Linear and Asana get the one hook they had; only github gets one for its command, run for gh alone', () => {
+  for (const kind of ['linear', 'asana']) {
+    const p = repo().plan(kind);
+    assert.deepStrictEqual(shape(p.text), [{ matcher: gate.MATCHER }], kind);
+    assert.deepStrictEqual(p.add, JSON.parse(p.text).hooks.PreToolUse[0], kind);
+  }
+  const p = repo().plan('github');
+  assert.deepStrictEqual(shape(p.text), [{ matcher: gate.MATCHER }, GH_HOOK]);
+  assert.deepStrictEqual(p.add, JSON.parse(p.text).hooks.PreToolUse, 'both are shown');
+  assert.strictEqual(p.why, null, 'nothing was there: /pt-plant asks first');
+  const r = repo(JSON.parse(p.text));
+  for (const kind of ['github', 'linear', 'asana']) assert.strictEqual(r.plan(kind).state, 'already', `${kind}: the hook for gh is not an old one to replace`);
+});
+
+test('gate: a project that moves to github gets the hook for its command, and keeps the other one', () => {
+  const was = hook(`node ${GATE} --config ~/x.json`);
+  for (const r of [repo(was), repo(undefined, { user: was })]) {
+    const p = r.plan('github');
+    assert.strictEqual(p.state, 'change');
+    assert.match(p.why, /gh/);
+    assert.deepStrictEqual(shape(p.text).at(-1), GH_HOOK);
+    assert.match(p.add.hooks[0].command, /--config ~\/x\.json$/, 'the same command as the hook that is there');
+  }
+  assert.deepStrictEqual(shape(repo(was).plan('github').text), [{ matcher: gate.MATCHER }, GH_HOOK]);
+  const gone = { hooks: { PreToolUse: [...was.hooks.PreToolUse, { matcher: 'Bash', hooks: [{ type: 'command', if: 'Bash(gh *)', command: 'node /gone/purpose-work/adapters/gates/claude-code/gate.cjs', timeout: 5 }] }] } };
+  const p = repo(gone).plan('github');
+  assert.deepStrictEqual(shape(p.text), [{ matcher: gate.MATCHER }, GH_HOOK], 'a moved script: replaced, not added again');
+  assert.strictEqual(p.add.hooks[0].timeout, 5);
+  assert.ok(!p.text.includes('/gone/'));
+});
+
+test('gate: a hook of the human\'s that covers every Bash command, or every tool, does for gh as well', () => {
+  const all = hook(`node ${GATE}`, '*');
+  const every = hook(`node ${GATE}`);
+  every.hooks.PreToolUse.push(hook(`node ${GATE}`, 'Bash').hooks.PreToolUse[0]);
+  for (const h of [all, every]) assert.strictEqual(repo(h).plan('github').state, 'already');
+});
+
+test('gate: install.cjs prints the hook for gh too in a project on github, or when github is named', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pt-print-'));
+  const print = (...a) => shape(spawnSync('node', [path.join(A, 'gates', 'claude-code', 'install.cjs'), ...a], { encoding: 'utf8', cwd: dir, env: { ...process.env, HOME: dir } }).stdout);
+  assert.deepStrictEqual(print('github'), [{ matcher: gate.MATCHER }, GH_HOOK]);
+  fs.writeFileSync(path.join(dir, 'purpose-tree.tracker.json'), '{"tracker":"github"}');
+  assert.deepStrictEqual(print(), [{ matcher: gate.MATCHER }, GH_HOOK]);
+  fs.writeFileSync(path.join(dir, 'purpose-tree.tracker.json'), '{"tracker":"linear"}');
+  assert.deepStrictEqual(print(), [{ matcher: gate.MATCHER }]);
 });
 
 test('gate: hooks turned off in the settings are said, not reported as working', () => {

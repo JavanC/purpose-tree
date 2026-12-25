@@ -2,7 +2,9 @@
 // common.cjs — what every tracker shares: which trackers there are, the config file, purpose labels, tokens, HTTP.
 // Contract: purpose-tree/references/contract.md. Zero dependencies.
 const fs = require('fs');
+const os = require('os');
 const path = require('path');
+const { commandsIn } = require(path.join(__dirname, 'shell.cjs'));
 
 const CONFIG_FILE = 'purpose-tree.tracker.json';
 const LABEL_SEP = '·';
@@ -21,6 +23,21 @@ const loads = (kind) => { try { return Boolean(loadTracker(kind)); } catch { ret
 // them here. One tracker that does not load must not stop the others: it has none, and the gate asks loads().
 const createTools = (kind) => (loads(kind) && loadTracker(kind).createTools) || [];
 const isCreateTool = (toolName, kind) => createTools(kind).some((t) => /^mcp__.+/.test(toolName.slice(0, -`__${t}`.length)) && toolName.endsWith(`__${t}`));
+// The programs that create a task there from a shell: { <program>: (args, {cwd, env}) → createCall's input, or null }.
+const createCommands = (kind) => (loads(kind) && loadTracker(kind).createCommands) || {};
+// What a tool call would create there, as [name, input] for createCall: one for an MCP tool, one for each command in
+// a shell command. [] = nothing. No config is needed to say so: a broken one must not stop an agent's other commands.
+function createsOf(toolName, input, kind, { cwd, env = process.env } = {}) {
+  if (toolName !== 'Bash') return isCreateTool(toolName, kind) ? [[toolName, input]] : [];
+  const programs = createCommands(kind);
+  const text = input && input.command;
+  if (typeof text !== 'string' || !Object.keys(programs).some((p) => text.includes(p))) return [];
+  return commandsIn(text, { cwd, env, home: env.HOME || os.homedir() }).flatMap(({ words: [name, ...args], ...at }) => {
+    const program = path.basename(name);
+    const made = Object.hasOwn(programs, program) && programs[program](args, at);
+    return made ? [[program, made]] : [];
+  });
+}
 
 // null = this project has no tracker config.
 function loadConfig(root) {
@@ -83,4 +100,4 @@ async function getJson(fetch, url, opts, what, { limit = TIME_LIMIT } = {}) {
 
 const MAX_PAGES = 50;
 
-module.exports = { CONFIG_FILE, LABEL_SEP, ConfigError, KINDS, loadTracker, loads, createTools, isCreateTool, loadConfig, labelNode, token, getJson, refusal, MAX_PAGES };
+module.exports = { CONFIG_FILE, LABEL_SEP, ConfigError, KINDS, loadTracker, loads, createTools, isCreateTool, createCommands, createsOf, loadConfig, labelNode, token, getJson, refusal, MAX_PAGES };

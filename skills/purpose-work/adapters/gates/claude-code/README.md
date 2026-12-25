@@ -1,7 +1,7 @@
 # Claude Code gate: no new task without a purpose
 
-`gate.cjs` is a PreToolUse hook. When an agent creates a Linear issue or Asana task in the project
-named in `purpose-tree.tracker.json`, the call goes through only if the task's purpose label (Linear)
+`gate.cjs` is a PreToolUse hook. When an agent creates a Linear issue, Asana task or GitHub issue in the project
+named in `purpose-tree.tracker.json`, the call goes through only if the task's purpose label (Linear, GitHub)
 or purpose field (Asana) names a node of the repo's purpose tree. Otherwise the call is blocked and
 the agent is told which nodes it can choose from.
 
@@ -20,6 +20,9 @@ date. By hand:
 ```
 node <purpose-work>/adapters/gates/claude-code/install.cjs
 ```
+
+In a project on GitHub it prints two hooks. The second is for the command `gh issue create`: its `"if": "Bash(gh *)"`
+starts it for `gh` alone, not for every command. Projects on Linear and Asana do not get it.
 
 This is all one project needs, and all several projects need when each one's tasks are created from
 inside its own folder.
@@ -40,7 +43,8 @@ the task is for. List the projects in one file, `~/.config/purpose-tree/trackers
 
 Each entry is that repo's `purpose-tree.tracker.json` plus `tree`: the folder that holds the purpose tree, or
 the tree file. `~` is your home folder; a relative path starts at this file's folder. Point the hook at it in
-`~/.claude/settings.json`, with the same matcher as above:
+`~/.claude/settings.json`, with the same matcher as above. When one of the projects is on GitHub, print the hooks with
+`install.cjs github` and give both this command:
 
 ```
 node <purpose-work>/adapters/gates/claude-code/gate.cjs --config ~/.config/purpose-tree/trackers.json
@@ -92,5 +96,9 @@ It reads no network and needs no token: it checks the tool call against the tree
   `mcp__<server>__save_issue`, `create_issue` and `CreateIssue` for Linear, `create_tasks` and `create_task` for
   Asana. A connector whose tools are named differently is not guarded, and a server can rename its tools:
   after an update, try to create a task with no purpose and see it blocked.
+- Of the commands in a shell, only those the tracker declares (`createCommands`) are checked: `gh issue create` for
+  GitHub. The gate reads the command and runs none of it. A label or repository that comes from the output of another command
+  is blocked, with how to write it. A script in a file, `sh -c "…"`, an alias and a path to `gh` get past the hook.
+  Claude Code calls its `if` filter best effort: this stops an agent that forgets, not one that wants to get around it.
 - Asana option gids are mapped to nodes through `options` in the config; a call that passes the option
   name works without it.

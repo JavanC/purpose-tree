@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 'use strict';
 // gate.cjs — Claude Code PreToolUse hook: a new task in the tracker project of a repo with a purpose
-// tree must carry a purpose label (Linear) or purpose field (Asana) naming a node in the tree.
+// tree must carry a purpose label (Linear, GitHub) or purpose field (Asana) naming a node in the tree.
+// The task may come from an MCP tool, or from a command (gh issue create) when its tracker reads one.
 // Only the label or field counts; a "purpose:" line in the description does not.
 // Usage: gate.cjs                  one project: the config and tree of the repo the agent works in
 //        gate.cjs --config <file>  several projects: {"projects": [{"tree": "<folder or file>", "tracker": …}]};
@@ -19,16 +20,20 @@ const { locate } = require(path.join(lib, 'locate.cjs'));
 const { parseYaml } = require(path.join(lib, 'validate.cjs'));
 const { collectNodes, findTree } = require(path.join(lib, 'tree.cjs'));
 const trackers = path.join(__dirname, '..', '..', 'trackers');
-const { KINDS, loadTracker, loads, isCreateTool, loadConfig, labelNode, ConfigError, CONFIG_FILE } = require(path.join(trackers, 'common.cjs'));
+const { KINDS, loadTracker, loads, createsOf, loadConfig, labelNode, ConfigError, CONFIG_FILE } = require(path.join(trackers, 'common.cjs'));
 
 const broken = (what, why, off) => `purpose-tree gate: ${what}: ${why}. Fix it, or remove ${off} to turn the gate off.`;
+
+const cwdOf = (payload) => (typeof payload.cwd === 'string' && payload.cwd ? payload.cwd : process.cwd());
+const callsOf = (payload, kind) => createsOf(payload.tool_name, payload.tool_input, kind, { cwd: cwdOf(payload) });
 
 // The tasks the call creates in the config's project ([] = none). Throws when the config is incomplete.
 // The tool comes first: a call to a tool this tracker does not declare is none of its business, whatever the config says.
 function createsIn(config, payload) {
   const { createCall } = loadTracker(config.tracker);
-  if (!isCreateTool(payload.tool_name, config.tracker)) return [];
-  return createCall(payload.tool_name, payload.tool_input, config) || [];
+  const calls = callsOf(payload, config.tracker);
+  // One shell command can hold several: each has its own first task.
+  return calls.flatMap(([name, input], i) => (createCall(name, input, config) || []).map((c) => (calls.length > 1 ? { ...c, task: `${i}.${c.task}` } : c)));
 }
 
 function nodeIds(file) {
@@ -52,7 +57,7 @@ function check(creates, file, ids) {
 function decideRepo(payload, taken) {
   const none = { found: false, msg: null, tasks: [] };
   const bad = (what, why) => ({ found: true, msg: broken(what, why, CONFIG_FILE), tasks: [] });
-  const loc = locate(typeof payload.cwd === 'string' && payload.cwd ? payload.cwd : process.cwd());
+  const loc = locate(cwdOf(payload));
   if (loc.code === 2) return none;
   let config;
   try { config = loadConfig(loc.code === 0 ? loc.root : path.dirname(loc.file)); } catch (e) { return bad(CONFIG_FILE, e.message); }
@@ -123,7 +128,8 @@ function decideShared(payload, configFile) {
   // for the ones not taken; `rest` is whether some are left as far as can be seen from here.
   const { tasks } = payload.tool_input || {};
   const open = [...refused].filter(([task]) => !taken.has(task));
-  const rest = open.length > 0 || taken.size < (Array.isArray(tasks) ? tasks.length : 1);
+  const count = Array.isArray(tasks) ? tasks.length : Math.max(1, ...KINDS.map((k) => callsOf(payload, k).length));
+  const rest = open.length > 0 || taken.size < count;
   const own = decideRepo(payload, taken);
   if (rest || own.tasks.length) msgs.push(own.msg);
   // The repo's own config says it is broken: that is the first thing to fix, and one refusal is enough.
@@ -138,7 +144,7 @@ function decide(payload, { shared = false, config } = {}) {
   if (!payload || typeof payload !== 'object' || typeof payload.tool_name !== 'string') return null;
   // A tracker that does not load cannot say which tools are its own: go on, and a project that uses it is told.
   const unsure = payload.tool_name.startsWith('mcp__') && !KINDS.every(loads);
-  if (!unsure && !KINDS.some((k) => isCreateTool(payload.tool_name, k))) return null;
+  if (!unsure && !KINDS.some((k) => callsOf(payload, k).length)) return null;
   return shared ? decideShared(payload, config) : decideRepo(payload, new Set()).msg;
 }
 
