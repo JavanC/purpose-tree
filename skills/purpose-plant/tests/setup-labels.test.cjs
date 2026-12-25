@@ -153,8 +153,8 @@ test('github: from nothing to a task in the view: the setup makes the labels and
   const snap = node(path.join(SKILLS, 'purpose-work', 'scripts', 'snapshot.cjs'), '--out', 'tasks.json');
   assert.strictEqual(snap.status, 0, snap.stderr);
   const view = JSON.parse(node(path.join(SKILLS, 'purpose-tree', 'adapters', 'views', 'cli', 'view.cjs'), '--tasks', 'tasks.json', '--json', '--all').stdout);
-  assert.deepStrictEqual(view.nodes.find((n) => n.id === 'search_works').tasks.map((t) => t.id), ['shelf#1']);
-  assert.deepStrictEqual(view.unbound.map((t) => t.id), ['shelf#2']);
+  assert.deepStrictEqual(view.nodes.find((n) => n.id === 'search_works').tasks.map((t) => t.id), ['GH-1']);
+  assert.deepStrictEqual(view.unbound.map((t) => t.id), ['GH-2']);
   for (const t of [...m.outputs, snap.stdout + snap.stderr, ...['tasks.json', CONFIG, '.claude/settings.json'].map(m.read)]) assert.ok(!t.includes(KEY));
 });
 

@@ -18,8 +18,9 @@ function toTask(n, s, nodes) {
   // Statuses are in public preview: a repository without them answers null, and started_labels does the same work.
   const started = (n.status && n.status.category === 'started') || s.started.some(has);
   const state = n.state === 'closed' ? 'done' : s.waiting && has(s.waiting) ? 'waiting' : started ? 'active' : 'idle';
-  // "repo#12" and not "#12": a shell takes a word that starts with # for a comment.
-  return { id: `${s.repo}#${n.number}`, title: n.title || '', node: labels.map(labelNode).find((id) => nodes.includes(id)) || null, state,
+  // GitHub links "GH-12" as it does "#12", which a shell takes for a comment. Without the repository's name: that can
+  // change, and decision cards and the work file keep the id.
+  return { id: `GH-${n.number}`, title: n.title || '', node: labels.map(labelNode).find((id) => nodes.includes(id)) || null, state,
     due: n.milestone && n.milestone.due_on ? String(n.milestone.due_on).slice(0, 10) : null, url: n.html_url || null };
 }
 

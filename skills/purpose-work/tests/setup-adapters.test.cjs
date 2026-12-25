@@ -171,6 +171,9 @@ test('github: with no key the config is planned and the labels are named; with n
   assert.deepStrictEqual([p.config, p.create], [ghConfig(), []]);
   assert.match(p.yours, /acme\/shelf for: root, search/);
   await assert.rejects(ghPlan(none, { config: {} }), /which GitHub repository/);
+  // A new name or another repository? Only GitHub knows; a wrong guess loses the old name, which the gate needs.
+  await assert.rejects(ghPlan(none, { env: {}, project: 'acme/new' }), /acme\/shelf[\s\S]*acme\/new[\s\S]*PURPOSE_TREE_GITHUB_TOKEN/);
+  assert.deepStrictEqual((await ghPlan(none, { env: {}, project: 'Acme/Shelf' })).create, [], 'the same one in other capitals');
 });
 
 // ---- the hook ----------------------------------------------------------------------------------

@@ -127,7 +127,7 @@ test('github: open issues of every page, until a page is empty; a pull request i
     { body: [] },
   ]);
   const warnings = [];
-  assert.deepStrictEqual(validateSnapshot(doc, warnings).map((t) => [t.id, t.due]), [['bookshelf#1', null], ['bookshelf#3', '2026-12-31']]);
+  assert.deepStrictEqual(validateSnapshot(doc, warnings).map((t) => [t.id, t.due]), [['GH-1', null], ['GH-3', '2026-12-31']], 'the name of the repository is not in the id: it can change, and cards and bindings keep the id');
   assert.deepStrictEqual(warnings, []);
   assert.strictEqual(doc.source, 'github');
   assert.strictEqual(fetch.calls.length, 3, 'a short page is not the last one: only an empty page is');
@@ -150,8 +150,8 @@ test('github: a label named after a node of the tree binds the issue, with a suf
   const { doc } = await ghSnapshot([{ body: [ghIssue(1, { labels: ['bug', 'search_works'] }), ghIssue(2, { labels: ['reading_list·bookshelf'] }), ghIssue(3, { labels: ['bug', 'gone_node'] })] }, { body: [] }]);
   assert.deepStrictEqual(doc.tasks.map((t) => t.node), ['search_works', 'reading_list', null]);
   const v = viewWith(repo(), doc);
-  assert.deepStrictEqual(tasksOf(v, 'search_works'), [['bookshelf#1', 'idle']]);
-  assert.deepStrictEqual(v.unbound.map((t) => t.id), ['bookshelf#3']);
+  assert.deepStrictEqual(tasksOf(v, 'search_works'), [['GH-1', 'idle']]);
+  assert.deepStrictEqual(v.unbound.map((t) => t.id), ['GH-3']);
 });
 
 test('github: part of the issues is never returned: a page that fails, one that is not a list, or too many pages throw', async () => {
@@ -162,7 +162,7 @@ test('github: part of the issues is never returned: a page that fails, one that 
 
 test('github: an error says what to do and never shows the token or the answer', async () => {
   await assert.rejects(ghSnapshot([{ body: [] }], { env: {} }), /PURPOSE_TREE_GITHUB_TOKEN/);
-  for (const [status, says] of [[401, /not accepted/], [403, /rate limit/], [404, /acme\/bookshelf.*cannot see/], [410, /issues are turned off/], [429, /rate limit/]]) {
+  for (const [status, says] of [[401, /not accepted/], [403, /rate limit/], [404, /acme\/bookshelf.*cannot see/], [410, /issues are turned off/], [429, /rate limit/], [500, /GitHub: HTTP 500$/]]) {
     const err = await ghSnapshot([{ status, body: { message: 'bad gh_secret_5' } }], { env: { PURPOSE_TREE_GITHUB_TOKEN: 'gh_secret_5' } }).catch((e) => e);
     assert.ok(err instanceof Error, `${status}`);
     assert.match(err.message, says, `${status}`);

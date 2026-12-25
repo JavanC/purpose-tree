@@ -59,7 +59,7 @@ node <purpose-work>/scripts/snapshot.cjs --out tasks.json
 - An issue with the `waiting_label` is `waiting`. One whose status is In progress or In review, or that has one of the
   `started_labels`, is `active`. The rest are `idle`. GitHub's issue statuses are in public preview and may change.
 - An issue is due when its milestone is.
-- An issue is named `<repo>#<number>`, such as `shelf#12`.
+- An issue is named `GH-<number>`, such as `GH-12`, which GitHub makes a link in comments and commit messages.
 - An issue with no purpose label serves no purpose, and the view lists it apart.
 - More than about 5,000 open issues and pull requests: the snapshot stops with an error.
 

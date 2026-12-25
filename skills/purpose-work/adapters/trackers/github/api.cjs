@@ -21,7 +21,7 @@ function settings(config) {
   const c = (config && config.github) || {};
   const project = repoName(c.project);
   if (!project) throw new ConfigError('github.project must be the repository, as "<owner>/<repo>"');
-  return { project, repo: project.split('/')[1], aliases: c.aliases || [], waiting: c.waiting_label || null, started: c.started_labels || [], section: c };
+  return { project, aliases: c.aliases || [], waiting: c.waiting_label || null, started: c.started_labels || [], section: c };
 }
 
 // What a status means here, where the shared words do not fit. GitHub answers 403 for the rate limit too, and 404

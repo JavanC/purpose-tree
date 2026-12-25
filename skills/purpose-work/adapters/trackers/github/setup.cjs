@@ -32,7 +32,8 @@ async function plan({ config, opts = {}, nodes, env, fetch }) {
   const forget = () => { delete section.labels; delete section.aliases; }; // another repository's
   const moved = (to) => old.project && !same(old.project, to);
   if (!env[keyEnv(config)]) {
-    if (moved(name)) forget();
+    // A new name, or another repository? Only GitHub can say, and the gate needs the old name in the first case.
+    if (moved(name)) throw new Error(`the config names ${old.project}, not ${name}. To see whether that is a new name or another repository, the setup needs the key: set ${keyEnv(config)}, then run it again`);
     const known = new Set(Object.values(section.labels || {}));
     const missing = nodes.filter((n) => !known.has(n));
     return { config: next, create: [], edit: [], leftover: [], where: null, yours: missing.length
