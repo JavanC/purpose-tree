@@ -4,7 +4,11 @@
 // does it only for the plan the human agreed to, and says plainly what is left when the tracker says no.
 const test = require('node:test');
 const assert = require('node:assert');
+const path = require('path');
+const { spawnSync } = require('child_process');
 const { machine, files, KEY, TREE } = require('./fakes.cjs');
+
+const SKILLS = path.join(__dirname, '..', '..');
 
 const ASANA = ['--tracker', 'asana', '--project', '123'];
 const LINEAR = ['--tracker', 'linear', '--project', 'Bookshelf'];
@@ -133,6 +137,26 @@ test('two projects in one group: after this one renamed or removed its label, th
       assert.deepStrictEqual(m.linear().labels.find((l) => l.id === 'x'), labels[4]);
     }
   }
+});
+
+test('github: from nothing to a task in the view: the setup makes the labels and the gate, the hook blocks an issue with no purpose, and the snapshot has the one with a purpose', () => {
+  const issue = (number, name) => ({ number, title: `i ${number}`, state: 'open', labels: [{ name }], html_url: `https://github.com/acme/shelf/issues/${number}` });
+  const m = machine({ github: { issues: [issue(1, 'search_works'), issue(2, 'bug'), { ...issue(3, 'search_works'), pull_request: {} }] } });
+  const { plan, apply } = m.both(['--tracker', 'github', '--project', 'acme/shelf', '--gate']);
+  assert.match(change(plan, 'gate').what, /^add 2 hooks to /, 'the preview counts the hook for gh');
+  assert.deepStrictEqual(change(plan, 'labels').create, ['root', 'search_works', 'reading_list']);
+  assert.strictEqual(apply.code, 0, apply.out + apply.err);
+  assert.deepStrictEqual(['labels', 'tracker', 'gate'].map((s) => row(apply, s).state), ['set_up', 'set_up', 'set_up']);
+  assert.match(row(apply, 'gate').check.result, /no purpose was blocked, one with a purpose was let through/);
+  assert.deepStrictEqual(m.json(CONFIG).github, { project: 'acme/shelf', labels: { 1: 'root', 2: 'search_works', 3: 'reading_list' } });
+  assert.deepStrictEqual(m.run(['plan', '--gate']).json.changes, [], 'again: nothing to do');
+  const node = (...args) => spawnSync(process.execPath, args, { cwd: m.dir, env: m.env, encoding: 'utf8' });
+  const snap = node(path.join(SKILLS, 'purpose-work', 'scripts', 'snapshot.cjs'), '--out', 'tasks.json');
+  assert.strictEqual(snap.status, 0, snap.stderr);
+  const view = JSON.parse(node(path.join(SKILLS, 'purpose-tree', 'adapters', 'views', 'cli', 'view.cjs'), '--tasks', 'tasks.json', '--json', '--all').stdout);
+  assert.deepStrictEqual(view.nodes.find((n) => n.id === 'search_works').tasks.map((t) => t.id), ['GH-1']);
+  assert.deepStrictEqual(view.unbound.map((t) => t.id), ['GH-2']);
+  for (const t of [...m.outputs, snap.stdout + snap.stderr, ...['tasks.json', CONFIG, '.claude/settings.json'].map(m.read)]) assert.ok(!t.includes(KEY));
 });
 
 test('--rename and --remove: a wrong form is refused; without a key or a tracker they are not silently dropped', () => {

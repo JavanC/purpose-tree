@@ -60,6 +60,7 @@ AI agent 帮你做了很多事，也带来新的麻烦：
 | [本地工作文件](../../skills/purpose-work/adapters/trackers/local/README.md) | `/pt-grow` 绑任务时写进 repo 里的 `purpose-tree.work.yaml`，不用另外配置。 |
 | [Linear](../../skills/purpose-work/adapters/trackers/linear/README.md) | 任务贴一个 label，名称就是目的的 id。 |
 | [Asana](../../skills/purpose-work/adapters/trackers/asana/README.md) | 任务的单选 custom field，选项就是目的的 id。 |
+| [GitHub Issues](../../skills/purpose-work/adapters/trackers/github/README.md) | issue 贴一个 label，名称就是目的的 id。 |
 
 `/pt-plant` 会帮你配置：你同意后，agent 会建好标签或字段，树改了也由它同步。想自己动手，步骤在各自的 README。要接别的工具，加一个文件夹，输出同一份 `tasks.json` 就行，格式写在[契约](../../skills/purpose-tree/references/contract.md)。
 
@@ -77,7 +78,7 @@ AI agent 帮你做了很多事，也带来新的麻烦：
    ```
 
 2. 在项目的 git repo 里打开 agent，输入 `/pt-plant`。它从你的代码拟一棵树，由你确认。
-3. 回答最多三题：任务放哪里、要不要拦下没写目的的新任务、要不要装 [Herdr](https://herdr.dev)（和 agent 一起工作的 app）里的面板。Linear 和 Asana 需要环境变量里有可写入的 API key，没有的话它会告诉你配置在哪里。
+3. 回答最多三题：任务放哪里、要不要拦下没写目的的新任务、要不要装 [Herdr](https://herdr.dev)（和 agent 一起工作的 app）里的面板。Linear、Asana 和 GitHub 需要环境变量里有可写入的 API key，没有的话它会告诉你配置在哪里。
 
 动手前会先列出每一项改动给你看，做完逐项检查。之后随时可以再输入一次 `/pt-plant` 补配置，不会动到树。
 

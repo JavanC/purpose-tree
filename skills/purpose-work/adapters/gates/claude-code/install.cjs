@@ -1,18 +1,23 @@
 'use strict';
 // install.cjs — put the gate hook into a project's .claude/settings.json without touching the rest of it.
 // plan() reads only and returns the new text; the caller shows it, then writes it. Zero dependencies.
-// Usage: node install.cjs   prints the hook, to add by hand; writes nothing
+// Usage: node install.cjs [tracker]   prints the hook, to add by hand; writes nothing. A tracker whose tasks a command
+//                                     creates needs a second one; without the name it is the tracker of the project here
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { spawnSync } = require('child_process');
-const { KINDS, createTools } = require(path.join(__dirname, '..', '..', 'trackers', 'common.cjs'));
+const { KINDS, createTools, createCommands, loadConfig } = require(path.join(__dirname, '..', '..', 'trackers', 'common.cjs'));
 
 const GATE = path.join(__dirname, 'gate.cjs');
 // The tools that create a task, by tracker, under a made-up server name: what a hook's matcher must cover.
 const TOOLS = Object.fromEntries(KINDS.map((k) => [k, createTools(k).map((t) => `mcp__${k}__${t}`)]).filter(([, tools]) => tools.length));
 const MATCHER = `mcp__.*__(${[...new Set(KINDS.flatMap(createTools))].join('|')})`;
 const OURS = '/adapters/gates/claude-code/gate.cjs';
+// The hooks a tracker needs: one for its MCP tools, and one for each program that creates its tasks from a shell.
+// That one is its own, so that `if` starts it for the program only, and not at every command an agent runs.
+const hooksFor = (tracker) => [{ matcher: MATCHER, tools: TOOLS[tracker] || [] }, // no tracker yet: any hook of ours whose script is there will do
+  ...Object.keys(createCommands(tracker)).map((program) => ({ matcher: 'Bash', tools: ['Bash'], program, if: `Bash(${program} *)` }))];
 
 // The words of a shell command, each with the text it stands for. Of the variables only home and project are filled in.
 function words(command, { root, home }) {
@@ -69,14 +74,21 @@ function covers(matcher, tools) {
   try { const re = new RegExp(`^(?:${matcher})$`); return tools.every((t) => re.test(t)); } catch { return false; }
 }
 
-// Our hooks in one settings file, each with what is wrong with it (null = works).
-function find(doc, tools, { root, home }) {
+// Is this hook of ours one for `need`, right or wrong? One for a command is no old one for the MCP tools, nor the other way round.
+function isFor(need, matcher, hook) {
+  const shell = typeof hook.if === 'string' && /^Bash\(/.test(hook.if);
+  if (!need.program) return !shell;
+  return covers(matcher, ['Bash']) && (!shell || hook.if.startsWith(`Bash(${need.program} `));
+}
+
+// Our hooks for `need` in one settings file, each with what is wrong with it (null = works).
+function find(doc, need, { root, home }) {
   const out = [];
   for (const g of (doc.hooks && doc.hooks.PreToolUse) || []) for (const h of g.hooks) {
     const word = typeof h.command === 'string' && words(h.command, { root, home }).find((w) => `/${w.value}`.endsWith(OURS));
-    if (!word) continue;
+    if (!word || !isFor(need, g.matcher, h)) continue;
     const gone = !fs.existsSync(path.resolve(root, word.value));
-    const wrong = gone ? 'its script is not there any more' : !covers(g.matcher, tools) ? 'its matcher misses a tool that creates tasks' : null;
+    const wrong = gone ? 'its script is not there any more' : !covers(g.matcher, need.tools) ? 'its matcher misses a tool that creates tasks' : null;
     out.push({ group: g, hook: h, word, gone, wrong });
   }
   return out;
@@ -96,7 +108,6 @@ function render(doc, old) {
 function plan({ root, home, tracker }) {
   const files = ['settings.json', 'settings.local.json'].map((f) => path.join(root, '.claude', f));
   const user = path.join(home, '.claude', 'settings.json');
-  const tools = TOOLS[tracker] || []; // no tracker yet: any hook of ours whose script is there will do
   const read = (f) => { try { return readSettings(f); } catch (e) { throw new Error(`${path.relative(root, f)} ${e.message}; nothing was changed in it. Fix it, then run the setup again`); } };
   const mine = files.map((f) => ({ file: f, ...read(f) }));
   let shared = { doc: {} };
@@ -104,39 +115,64 @@ function plan({ root, home, tracker }) {
 
   const off = [...mine, { file: user, ...shared }].find((s) => s.doc.disableAllHooks === true);
   if (off) return { state: 'yours', file: off.file, why: `"disableAllHooks" is on in ${off.file}, so no hook runs; turn it off, then run the setup again` };
-  for (const s of mine) s.found = find(s.doc, tools, { root, home });
-  const inUser = find(shared.doc, tools, { root, home });
-  if ([...mine.flatMap((s) => s.found), ...inUser].some((x) => !x.wrong)) {
+  let main; // the file of the hook for the MCP tools, and its command
+  let target; // the file that changes: one at a time, and what another one needs is seen by the next plan
+  const add = [], why = [];
+  for (const need of hooksFor(tracker)) {
+    for (const s of mine) s.found = find(s.doc, need, { root, home });
+    const inUser = find(shared.doc, need, { root, home });
     const at = mine.find((s) => s.found.some((x) => !x.wrong));
-    return { state: 'already', file: at ? at.file : user };
-  }
-  if (inUser.length && !mine.some((s) => s.found.length)) return { state: 'yours', file: user, why: `the gate hook in ${user} is out of date (${inUser[0].wrong}); that file is for all your projects, so change it yourself: matcher ${JSON.stringify(MATCHER)}, command ${JSON.stringify(repaired(inUser[0], { root, home }))}` };
+    const works = [...(at ? at.found : []), ...inUser].find((x) => !x.wrong);
+    if (works) { main = main || { file: at ? at.file : user, command: works.hook.command }; continue; }
+    const holder = mine.find((s) => s.found.length);
+    if (inUser.length && !holder) return { state: 'yours', file: user, why: `the gate hook in ${user} is out of date (${inUser[0].wrong}); that file is for all your projects, so change it yourself: matcher ${JSON.stringify(need.matcher)}, command ${JSON.stringify(repaired(inUser[0], { root, home }))}` };
 
-  // Replace our hook where it is, else add it to the project's settings.json. Other hooks are not touched.
-  const target = mine.find((s) => s.found.length) || mine[0];
-  const doc = target.doc;
-  const old = target.found[0];
-  const add = { matcher: MATCHER, hooks: [old ? { ...old.hook, command: repaired(old, { root, home }) } : { type: 'command', command: commandFor(GATE, { root, home }) }] };
-  for (const x of target.found) x.group.hooks = x.group.hooks.filter((h) => h !== x.hook);
-  const groups = ((doc.hooks && doc.hooks.PreToolUse) || []).filter((g) => g.hooks.length || !target.found.some((x) => x.group === g));
-  doc.hooks = { ...doc.hooks, PreToolUse: [...groups, add] };
-  return { state: 'change', file: target.file, why: old ? `replaces the gate hook that is there: ${old.wrong}` : null, add, text: render(doc, target.text) };
+    // Replace our hook where it is, else add it to the project's settings.json. Other hooks are not touched.
+    if (target && holder && holder !== target) continue;
+    target = holder || target || mine[0];
+    const { doc, found } = target;
+    const old = found[0];
+    const hook = old ? { ...old.hook, command: repaired(old, { root, home }) } : { type: 'command', command: main ? main.command : commandFor(GATE, { root, home }) };
+    const group = { matcher: need.matcher, hooks: [need.program && !old ? { type: hook.type, if: need.if, command: hook.command } : hook] };
+    for (const x of found) x.group.hooks = x.group.hooks.filter((h) => h !== x.hook);
+    const groups = ((doc.hooks && doc.hooks.PreToolUse) || []).filter((g) => g.hooks.length || !found.some((x) => x.group === g));
+    doc.hooks = { ...doc.hooks, PreToolUse: [...groups, group] };
+    if (old) why.push(`replaces the gate hook that is there: ${old.wrong}`);
+    else if (main && !add.length) why.push(`the gate hook that is there does not see the command ${need.program}`);
+    main = main || { file: target.file, command: hook.command };
+    add.push(group);
+  }
+  if (!add.length) return { state: 'already', file: main.file };
+  return { state: 'change', file: target.file, why: why.join('; ') || null, add: add.length > 1 ? add : add[0], text: render(target.doc, target.text) };
 }
 
 // Run the hook the way Claude Code does, on one call it must block and one it must let through.
 // Nothing is created: the gate only reads the call.
 function check({ root, home, file, env, blocked, allowed }) {
   const { doc } = readSettings(file);
-  const [hit] = Object.keys(TOOLS).flatMap((t) => find(doc, TOOLS[t], { root, home })).filter((x) => !x.wrong);
+  const [hit] = Object.values(TOOLS).flatMap((tools) => find(doc, { tools }, { root, home })).filter((x) => !x.wrong);
   if (!hit) return { ok: false, ran: `looked for the hook in ${file}`, result: 'the hook is not there' };
-  const run = (call) => spawnSync('sh', ['-c', hit.hook.command], { cwd: root, encoding: 'utf8', timeout: 30000, env: { ...env, HOME: home, CLAUDE_PROJECT_DIR: root }, input: JSON.stringify({ cwd: root, hook_event_name: 'PreToolUse', ...call }) });
-  const no = run(blocked), yes = run(allowed);
-  const ok = no.status === 2 && yes.status === 0;
+  // The hook for a program runs the same script, so the same two calls show that it starts and finds the tree.
+  const forPrograms = KINDS.flatMap(hooksFor).filter((need) => need.program).flatMap((need) => find(doc, need, { root, home }));
+  const run = (command, call) => spawnSync('sh', ['-c', command], { cwd: root, encoding: 'utf8', timeout: 30000, env: { ...env, HOME: home, CLAUDE_PROJECT_DIR: root }, input: JSON.stringify({ cwd: root, hook_event_name: 'PreToolUse', ...call }) });
+  let no, yes, ok = true;
+  for (const command of new Set([hit, ...forPrograms].map((x) => x.hook.command))) {
+    if (!ok) break;
+    no = run(command, blocked);
+    yes = run(command, allowed);
+    ok = no.status === 2 && yes.status === 0;
+  }
   return { ok, ran: 'the hook, on two made-up calls',
     result: ok ? 'a new task with no purpose was blocked, one with a purpose was let through' : `expected exit 2 and 0, got ${no.status} and ${yes.status}: ${`${no.stderr}${yes.stderr}`.trim().split('\n')[0]}` };
 }
 
-const entry = (at) => ({ matcher: MATCHER, hooks: [{ type: 'command', command: commandFor(GATE, at) }] });
+function print(tracker) {
+  const command = commandFor(GATE, { root: process.cwd(), home: os.homedir() });
+  let here = null;
+  try { here = (loadConfig(process.cwd()) || {}).tracker; } catch { /* the gate itself says what is wrong with it */ }
+  const PreToolUse = hooksFor(tracker || here).map((need) => ({ matcher: need.matcher, hooks: [{ type: 'command', ...(need.if ? { if: need.if } : {}), command }] }));
+  console.log(JSON.stringify({ hooks: { PreToolUse } }, null, 2));
+}
 
-if (require.main === module) console.log(JSON.stringify({ hooks: { PreToolUse: [entry({ root: process.cwd(), home: os.homedir() })] } }, null, 2));
+if (require.main === module) print(process.argv[2]);
 module.exports = { plan, check, commandFor, readSettings, render, MATCHER };
