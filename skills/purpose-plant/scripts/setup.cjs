@@ -129,7 +129,7 @@ async function look(ctx, o) {
       if (g.state === 'already') steps.push({ step: 'gate', state: 'already', detail: g.file, file: g.file });
       else if (!o.gate && !g.why) steps.push({ step: 'gate', state: 'not_set_up' });
       else if (g.state === 'yours') steps.push({ step: 'gate', state: 'yours_to_do', detail: g.why });
-      else steps.push({ step: 'gate', state: 'change', file: g.file, text: g.text, change: { what: `add one hook to ${path.relative(root, g.file)}; the rest of the file stays${g.why ? ` (${g.why})` : ''}`, file: g.file, add: g.add } });
+      else steps.push({ step: 'gate', state: 'change', file: g.file, text: g.text, change: { what: `add ${Array.isArray(g.add) ? `${g.add.length} hooks` : 'one hook'} to ${path.relative(root, g.file)}; the rest of the file stays${g.why ? ` (${g.why})` : ''}`, file: g.file, add: g.add } });
     } catch (e) { steps.push({ step: 'gate', state: o.gate ? 'blocked' : 'not_set_up', detail: e.message }); }
   }
 

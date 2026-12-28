@@ -143,6 +143,7 @@ test('github: from nothing to a task in the view: the setup makes the labels and
   const issue = (number, name) => ({ number, title: `i ${number}`, state: 'open', labels: [{ name }], html_url: `https://github.com/acme/shelf/issues/${number}` });
   const m = machine({ github: { issues: [issue(1, 'search_works'), issue(2, 'bug'), { ...issue(3, 'search_works'), pull_request: {} }] } });
   const { plan, apply } = m.both(['--tracker', 'github', '--project', 'acme/shelf', '--gate']);
+  assert.match(change(plan, 'gate').what, /^add 2 hooks to /, 'the preview counts the hook for gh');
   assert.deepStrictEqual(change(plan, 'labels').create, ['root', 'search_works', 'reading_list']);
   assert.strictEqual(apply.code, 0, apply.out + apply.err);
   assert.deepStrictEqual(['labels', 'tracker', 'gate'].map((s) => row(apply, s).state), ['set_up', 'set_up', 'set_up']);
