@@ -134,7 +134,11 @@ export default class PurposeTree extends View {
     const last = this.open;
     if (this.open && !projects.includes(this.open)) this.open = pickProject(projects, "");
     if (this.open === "" && !this.closedByUser) this.open = pickProject(projects, "");
-    if (this.old) { this.start = oldView(this.old, last || this.open); this.old = null; }
+    if (this.old) {
+      const gone = !projects.includes(last);
+      this.start = oldView(this.old, gone ? this.open : last, gone ? projects : []);
+      this.old = null;
+    }
   }
 
   save() {

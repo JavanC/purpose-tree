@@ -147,6 +147,11 @@ test('buttons: the old record is taken over once: every space there is starts as
   assert.deepStrictEqual(look(p), START, 'a space opened later');
 });
 
+test('buttons: when the project that was open last is gone, the old record of one still here is taken', async () => {
+  const p = await open(host({ ...OLD, project: 'gone' }));
+  assert.strictEqual(buttons(p), 'Open All Full');
+});
+
 test('buttons: right after the old record is taken over, a press or a fold in one space does not show in another', async () => {
   const h = host(OLD), p = await open(h);
   p.render();

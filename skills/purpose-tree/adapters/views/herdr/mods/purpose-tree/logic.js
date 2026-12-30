@@ -77,8 +77,11 @@ export const spaceView = (views, sid) => views?.[sid] ?? START;
 // 舊版以專案為 key 存在 views／collapsed／hideEmpty／tkOpen（所有 space 共用）。取專案 p 的按鈕當起點，各專案收起的目的照留。
 // 更舊的記錄：沒有 tickets 看 tkOpen 是否非空，沒有 scope 看 far；完全沒有按鈕記錄時，有收合記錄而且 hideEmpty 空＝全樹。
 // 沒有 hideEmpty 的 collapsed 是更早的「最小」，不沿用。
-export function oldView({ views, collapsed, hideEmpty, tkOpen }, p) {
-  const folded = hideEmpty == null ? {} : parseCollapsed(collapsed), v = parseMap(views)[p];
+// others：p 沒有舊記錄時可以改用的專案（上次打開的專案已經不在了才給）。
+export function oldView({ views, collapsed, hideEmpty, tkOpen }, p, others = []) {
+  const all = parseMap(views);
+  if (!isMap(all[p])) p = others.find((x) => isMap(all[x])) ?? p;
+  const folded = hideEmpty == null ? {} : parseCollapsed(collapsed), v = all[p];
   const folds = Object.fromEntries(Object.entries(folded).map(([k, ids]) => [k, { collapsed: ids, shown: [], shut: [] }]));
   const listed = (parseCollapsed(tkOpen)[p] ?? []).length > 0;
   if (!isMap(v)) return { ...START, tickets: Boolean(folded[p]) && listed, empty: Boolean(folded[p]) && !parseCollapsed(hideEmpty)[p]?.length, folds };
