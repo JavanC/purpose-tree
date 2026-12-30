@@ -12,8 +12,10 @@
 //   --rename old=new a purpose has a new id in the tree: its label is renamed, and its tasks keep it (may be repeated)
 //   --remove id      a purpose left the tree: its label is removed, if no task has it (may be repeated)
 //   --gate           block a new task that names no purpose (Claude Code)
-//   --panel          the Herdr panel, kept fresh; --lang en|zh-TW, --name X (the project's name in it)
-//   --no-gate, --no-panel   leave that part as it is, also when it is out of date (left out: it is repaired)
+//   --remind         tell an agent that starts which answers no agent has taken yet (Claude Code)
+//   --panel          the Herdr panel, kept fresh, and the agents in Herdr told when a decision is answered;
+//                    --lang en|zh-TW, --name X (the project's name in it)
+//   --no-gate, --no-remind, --no-panel   leave that part as it is, also when it is out of date (left out: it is repaired)
 // Same options for plan and apply. apply refuses when the changes are no longer the ones plan showed.
 // Run again at any time: what is set up is left alone and reported as `already`.
 // Never touches the tree. A key is read from the environment only, and never printed or written.
@@ -24,7 +26,7 @@ const path = require('path');
 const { createHash } = require('crypto');
 
 const SKILLS = path.join(__dirname, '..', '..');
-for (const s of ['purpose-tree', 'purpose-work']) {
+for (const s of ['purpose-tree', 'purpose-work', 'purpose-decide']) {
   if (!fs.existsSync(path.join(SKILLS, s, 'SKILL.md'))) { console.error(`${s} skill not found next to purpose-plant. Install it: npx skills add JavanC/purpose-tree`); process.exit(1); }
 }
 const lib = path.join(SKILLS, 'purpose-tree', 'scripts');
@@ -36,10 +38,14 @@ const { CONFIG_FILE, KINDS, createTools, loadConfig } = require(path.join(TRACKE
 const gate = require(path.join(SKILLS, 'purpose-work', 'adapters', 'gates', 'claude-code', 'install.cjs'));
 const panel = require(path.join(SKILLS, 'purpose-tree', 'adapters', 'views', 'herdr', 'setup.cjs'));
 
+const reminder = require(path.join(SKILLS, 'purpose-decide', 'scripts', 'remind.cjs'));
+const notifier = require(path.join(SKILLS, 'purpose-decide', 'scripts', 'notify.cjs'));
+const NOTIFY_HERDR = path.join(SKILLS, 'purpose-decide', 'scripts', 'notify-herdr.cjs');
+
 const setupOf = (kind) => { const f = path.join(TRACKERS, kind, 'setup.cjs'); return fs.existsSync(f) ? require(f) : null; };
 const VALUES = { tracker: 'tracker', project: 'project', team: 'team', 'label-group': 'labelGroup', lang: 'lang', name: 'name', plan: 'plan' };
 const EDITS = ['rename', 'remove'];
-const FLAGS = ['gate', 'panel'];
+const FLAGS = ['gate', 'remind', 'panel'];
 const VIEW = path.join(SKILLS, 'purpose-tree', 'adapters', 'views', 'cli', 'view.cjs');
 
 class BadInput extends Error {}
@@ -133,6 +139,18 @@ async function look(ctx, o) {
     } catch (e) { steps.push({ step: 'gate', state: o.gate ? 'blocked' : 'not_set_up', detail: e.message }); }
   }
 
+  // --- the reminder
+  if (o.remind === false) steps.push({ step: 'reminder', state: 'not_set_up', detail: LEFT });
+  else {
+    try {
+      const r = reminder.plan({ root, home });
+      if (r.state === 'already') steps.push({ step: 'reminder', state: 'already', detail: r.file });
+      else if (!o.remind && !r.why) steps.push({ step: 'reminder', state: 'not_set_up' });
+      else if (r.state === 'yours') steps.push({ step: 'reminder', state: o.remind ? 'yours_to_do' : 'not_set_up', detail: r.why });
+      else steps.push({ step: 'reminder', state: 'change', text: r.text, change: { what: `add one hook to ${path.relative(root, r.file)}; the rest of the file stays${r.why ? ` (${r.why})` : ''}`, file: r.file, add: r.add } });
+    } catch (e) { steps.push({ step: 'reminder', state: o.remind ? 'blocked' : 'not_set_up', detail: e.message }); }
+  }
+
   // --- the panel, and the job that feeds it
   const feed = panel.planFeed({ root, env, name: o.name, nodes });
   if (o.panel === false) steps.push({ step: 'panel', state: 'not_set_up', detail: LEFT });
@@ -148,15 +166,29 @@ async function look(ctx, o) {
       if (feed.state === 'other') steps.push({ step: 'refresh', state: feed.old ? 'yours_to_do' : 'already', detail: `${feed.out} has this project's data; something else writes it, last at ${feed.written}${feed.old ? '. Look at what should write it; or move that file away and run the setup again, for a job of its own' : ''}` });
       else if (feed.state === 'blocked') steps.push({ step: 'refresh', state: 'blocked', detail: feed.why });
       else if (feed.state === 'already') steps.push({ step: 'refresh', state: 'already', feed, detail: `${feed.file}, every ${panel.EVERY_MINUTES} minutes` });
-      else if (feed.state === 'manual' && fs.existsSync(feed.out) && fs.existsSync(feed.record)) steps.push({ step: 'refresh', state: 'yours_to_do', feed, detail: cronHelp(feed) });
-      else steps.push({ step: 'refresh', state: 'change', feed, text: feed.text, change: { what: `write ${feed.out}${feed.file ? `, and again every ${panel.EVERY_MINUTES} minutes with a background job of its own` : ''}`, ...(feed.file ? { file: feed.file, runs: feed.args } : {}) } });
+      else if (feed.state === 'manual' && fs.existsSync(feed.out) && feed.recorded) steps.push({ step: 'refresh', state: 'yours_to_do', feed, detail: cronHelp(feed) });
+      else steps.push({ step: 'refresh', state: 'change', feed, text: feed.text, change: { what: feed.kept ? `note in ${feed.record} where the skills are, so that an answer can be given on the panel` : `write ${feed.out}${feed.file ? `, and again every ${panel.EVERY_MINUTES} minutes with a background job of its own` : ''}`, ...(feed.file && !feed.kept ? { file: feed.file, runs: feed.args } : {}) } });
+      steps.push(planNotify(env));
     }
   }
   return { steps, tracker, config };
 }
 const LEFT = 'left as it is, as asked';
+
+// Tell the agents in Herdr when a decision is answered. The file is for all the human's projects, and may name a program
+// of their own: that one stays.
+function planNotify(env) {
+  const file = notifier.configFile(env);
+  let now;
+  try { now = notifier.readConfig(file); } catch (e) { return { step: 'notify', state: 'blocked', detail: `${e.message}. Fix it or move it away, then run the setup again` }; }
+  const script = now && now.run.find((x) => x.endsWith('/purpose-decide/scripts/notify-herdr.cjs'));
+  if (now && !script) return { step: 'notify', state: 'already', detail: `${file} names a program of your own; it was left as it is` };
+  if (script && fs.existsSync(script) && (!path.isAbsolute(now.run[0]) || fs.existsSync(now.run[0]))) return { step: 'notify', state: 'already', detail: file };
+  const text = JSON.stringify({ run: [panel.nodeFor(env), NOTIFY_HERDR] }, null, 2) + '\n';
+  return { step: 'notify', state: 'change', file, text, change: { what: `${now ? 'repair' : 'write'} ${file}: when a decision is answered, the agents Herdr has open in that repo get one line with its number`, file, after: JSON.parse(text) } };
+}
 // How each part was looked at after the writing.
-const LOOKED = { labels: 'asked the tracker for its labels again', tracker: 'read the config again, against the plan', panel: 'compared the installed files, and looked for the panel in the Herdr layouts', refresh: 'read the data file' };
+const LOOKED = { labels: 'asked the tracker for its labels again', tracker: 'read the config again, against the plan', panel: 'compared the installed files, and looked for the panel in the Herdr layouts', refresh: 'read the data file', reminder: 'looked for the hook in the settings', notify: 'read the file again' };
 const cronHelp =(feed) => `keep it fresh with cron (crontab -e, add the line):  ${feed.cron}`;
 
 const changesOf = (steps) => steps.filter((s) => s.state === 'change').map((s) => ({ step: s.step, ...s.change }));
@@ -202,6 +234,9 @@ async function apply(ctx, o, seen) {
   });
   await attempt('gate', (s) => { needsConfig(); writeFile(s.file, s.text); });
   await attempt('panel', (s) => { const r = panel.applyPanel(s.panel, env); if (!r.ok) throw new Error(r.said); });
+  // Planned again: the gate may just have written the same file.
+  await attempt('reminder', () => { const r = reminder.plan({ root, home: env.HOME }); if (r.state === 'change') writeFile(r.file, r.text); });
+  await attempt('notify', (s) => writeFile(s.file, s.text));
   let once = null;
   if (errors.panel && at('refresh')) { did.add('refresh'); errors.refresh = 'the panel is not installed'; }
   else await attempt('refresh', (s) => { const r = panel.applyFeed(s.feed, env); if (!r.ok) throw new Error(r.said); once = panel.runOnce(s.feed, env); });
@@ -273,11 +308,13 @@ async function main() {
     const keys = Object.fromEntries(KINDS.filter(setupOf).map((k) => { const name = setupOf(k).keyEnv(config || {}); return [k, { env: name, set: Boolean(env[name]) }]; }));
     let g = { state: 'not_set_up' };
     try { const x = gate.plan({ root: ctx.root, home: env.HOME, tracker: config && config.tracker }); if (x.state === 'already') g = { state: 'set_up', file: x.file }; else if (x.why) g = { state: 'out_of_date', why: x.why }; } catch (e) { g = { state: 'broken', why: e.message }; }
+    let r = { state: 'not_set_up' };
+    try { const x = reminder.plan({ root: ctx.root, home: env.HOME }); if (x.state === 'already') r = { state: 'set_up', file: x.file }; else if (x.why) r = { state: 'out_of_date', why: x.why }; } catch (e) { r = { state: 'broken', why: e.message }; }
     const p = panel.planPanel({ env });
     const feed = panel.planFeed({ root: ctx.root, env, name: o.name, nodes });
-    const fresh = feed.state === 'already' || (feed.state === 'other' && !feed.old) || (feed.state === 'manual' && fs.existsSync(feed.out));
+    const fresh = feed.state === 'already' || (feed.state === 'other' && !feed.old) || (feed.state === 'manual' && fs.existsSync(feed.out) && feed.recorded);
     const state = p.state === 'no_herdr' ? 'no_herdr' : p.state === 'foreign' ? 'not_from_this_skill' : !feed.mine && feed.state !== 'other' ? 'not_set_up' : p.state === 'already' && fresh ? 'set_up' : 'out_of_date';
-    return print({ version: version(), tree: ctx.tree, trackers: KINDS, keys, tracker: error ? { state: 'broken', why: error } : config ? { state: 'set_up', kind: config.tracker } : { state: 'not_set_up' }, gate: g, panel: { state } });
+    return print({ version: version(), tree: ctx.tree, trackers: KINDS, keys, tracker: error ? { state: 'broken', why: error } : config ? { state: 'set_up', kind: config.tracker } : { state: 'not_set_up' }, gate: g, reminder: r, panel: { state } });
   }
   const seen = await look(ctx, o);
   const plan = showPlan(ctx, seen);

@@ -92,7 +92,7 @@ checking; you ask, show and report, in the language the human writes in. `S` bel
 `node <this-skill>/scripts/setup.cjs`, run inside the repo.
 
 1. **Look**: `S status`. It says what is set up, which `trackers` there are, and which keys are set.
-2. **Ask at most three questions, all at once**, each with your recommendation and a "no". Leave out a
+2. **Ask at most four questions, all at once**, each with your recommendation and a "no". Leave out a
    question whose part is set up, or that does not apply. A part that is `out_of_date` needs no
    question either: the plan repairs it, and the human sees that in step 4.
    - **Where do the tasks live?** One option per entry of `trackers` (`local` = a file in this repo),
@@ -104,19 +104,22 @@ checking; you ask, show and report, in the language the human writes in. `S` bel
    - **Block new tasks that name no purpose?** Only when the tasks are in a tracker other than `local`, and
      only if the human uses Claude Code (the gate is a Claude Code hook). Recommend yes.
    - **Show the tree in the Herdr side panel?** Only when `panel.state` is not `no_herdr`. Recommend
-     yes. Say that it adds a background job that refreshes the panel every 15 minutes.
+     yes. Say that it adds a background job that refreshes the panel every 15 minutes, and that answering a decision there
+     types one line into the terminals of the agents in that repo.
+   - **Tell an agent that starts here which answers nobody has acted on?** Only if the human uses Claude Code (it is a hook).
+     Recommend yes: it covers an answer given while no agent was open.
 3. **Plan**: turn the answers into options and run `S plan`, which writes nothing:
    `--tracker linear --project "<name>"`, `--tracker asana --project "<link>"`, `--tracker local`,
-   `--tracker none`, or another of `trackers` the same way; `--gate`; `--panel` (with `--lang zh-TW` when the human writes Traditional
+   `--tracker none`, or another of `trackers` the same way; `--gate`; `--remind`; `--panel` (with `--lang zh-TW` when the human writes Traditional
    Chinese). When `blocked` asks for a choice (which project, which team), ask, then plan again.
 4. **Show everything in `changes`** in plain words: each file with what is added to it, every label (in
    Asana: the field and its options) by name and where it is made, renamed or removed, the background job. Then what is `blocked` and why. Ask once whether to go
-   ahead. If they drop a part, plan again without it (`--no-gate`, `--no-panel`, `--tracker none`). Nothing in `changes`: skip to step 5 with that plan.
+   ahead. If they drop a part, plan again without it (`--no-gate`, `--no-remind`, `--no-panel`, `--tracker none`). Nothing in `changes`: skip to step 5 with that plan.
 5. **Apply**: `S apply <the same options> --plan <id>`. It refuses when something changed since the plan
    was shown: then plan and ask again. Never write these files yourself instead.
 6. **Report every row of `report`**, one line each: set up / already set up / not set up / yours to do /
    blocked / failed, with what its `check` found. For "yours to do", give the exact step from `detail`.
-   Do not call a part done when its state is not `set_up` or `already`. When the gate was `set_up` just
+   Do not call a part done when its state is not `set_up` or `already`. When the gate or the reminder was `set_up` just
    now, add that Claude Code sessions already open may need a restart before they use the hook.
 7. **When `panel` is `set_up` just now**, end with how to read it: these four points in the human's language, one short
    sentence each. Otherwise leave this out.
@@ -131,7 +134,7 @@ checking; you ask, show and report, in the language the human writes in. `S` bel
 The purpose labels in Linear, or the options in Asana, follow the tree, and you keep them in line, not the human.
 Do this after a purpose was added, renamed or removed, and whenever a report has an `old_labels` row:
 
-1. Plan for the labels alone: `S plan --no-gate --no-panel`. Add `--rename <old id>=<new id>` for each purpose that
+1. Plan for the labels alone: `S plan --no-gate --no-remind --no-panel`. Add `--rename <old id>=<new id>` for each purpose that
    got a new id, and `--remove <old id>` for each one that is gone. You know which it is when the change was
    made in this session; otherwise ask, with the tasks that `old_labels` names. Leaving a label as it is is an answer too.
 2. Show what it would make, rename and remove. A renamed label stays on its tasks: name those tasks (`tasks`),

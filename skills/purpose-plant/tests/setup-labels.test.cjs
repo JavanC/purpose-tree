@@ -29,7 +29,7 @@ test('asana: nothing is written before the human agrees; then the field, its opt
   assert.deepStrictEqual(snap(), before);
   const r = m.run(['apply', ...ASANA, '--gate', '--plan', p.json.id]);
   assert.strictEqual(r.code, 0, r.out + r.err);
-  assert.deepStrictEqual(r.json.report.map((x) => [x.step, x.state]), [['tree', 'already'], ['labels', 'set_up'], ['tracker', 'set_up'], ['gate', 'set_up'], ['panel', 'not_set_up']]);
+  assert.deepStrictEqual(r.json.report.map((x) => [x.step, x.state]), [['tree', 'already'], ['labels', 'set_up'], ['tracker', 'set_up'], ['gate', 'set_up'], ['reminder', 'not_set_up'], ['panel', 'not_set_up']]);
   assert.deepStrictEqual(m.json(CONFIG).asana.options, { o1: 'root', o2: 'search_works', o3: 'reading_list' });
   assert.deepStrictEqual(m.run(['plan', ...ASANA, '--gate']).json.changes, [], 'again: nothing to do');
   for (const o of m.outputs) assert.ok(!o.includes(KEY));

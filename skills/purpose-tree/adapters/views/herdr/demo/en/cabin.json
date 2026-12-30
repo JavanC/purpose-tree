@@ -303,6 +303,7 @@
   "decisions": [
     {
       "id": "D-1",
+      "rev": "42f0571b",
       "node": "prices_right",
       "task": "CB-14",
       "asked": "2026-12-18",
@@ -318,5 +319,6 @@
         }
       ]
     }
-  ]
+  ],
+  "to_take": []
 }

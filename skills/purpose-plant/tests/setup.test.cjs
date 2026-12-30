@@ -9,7 +9,7 @@ const path = require('path');
 const { machine, files, KEY, TREE } = require('./fakes.cjs');
 
 const MAC = process.platform === 'darwin'; // the refresh job is a LaunchAgent; elsewhere the cron line is the human's to add
-const ALL = ['--tracker', 'linear', '--project', 'Bookshelf', '--gate', '--panel'];
+const ALL = ['--tracker', 'linear', '--project', 'Bookshelf', '--gate', '--remind', '--panel'];
 const row = (r, step) => r.json.report.find((x) => x.step === step);
 const states = (r) => Object.fromEntries(r.json.report.map((x) => [x.step, x.state]));
 const noKey = (m) => {
@@ -28,7 +28,7 @@ test('status: which trackers there are, what is set up, the version; reads only'
   assert.deepStrictEqual(r.json.trackers, fs.readdirSync(folders).filter((d) => fs.statSync(path.join(folders, d)).isDirectory()).sort());
   assert.strictEqual(r.json.tree.nodes, 3);
   assert.match(r.json.version, /^\d+\.\d+\.\d+/);
-  assert.deepStrictEqual([r.json.tracker.state, r.json.gate.state, r.json.panel.state], ['not_set_up', 'not_set_up', 'not_set_up']);
+  assert.deepStrictEqual([r.json.tracker.state, r.json.gate.state, r.json.reminder.state, r.json.panel.state], ['not_set_up', 'not_set_up', 'not_set_up', 'not_set_up']);
   assert.deepStrictEqual(snap(m), before);
   assert.strictEqual(machine({ herdr: false }).run(['status']).json.panel.state, 'no_herdr');
 });
@@ -51,7 +51,7 @@ test('1. a new project, yes to all three: plan writes nothing, apply sets it up,
 
   const r = m.run(['apply', ...ALL, '--plan', p.json.id]);
   assert.strictEqual(r.code, 0, r.err + r.out);
-  assert.deepStrictEqual(states(r), { tree: 'already', labels: 'set_up', tracker: 'set_up', gate: 'set_up', panel: 'set_up', refresh: MAC ? 'set_up' : 'yours_to_do' });
+  assert.deepStrictEqual(states(r), { tree: 'already', labels: 'set_up', tracker: 'set_up', gate: 'set_up', reminder: 'set_up', panel: 'set_up', refresh: MAC ? 'set_up' : 'yours_to_do', notify: 'set_up' });
   for (const x of r.json.report) assert.ok(x.check && x.check.ran && x.check.result, `${x.step} carries its check`);
   assert.deepStrictEqual(m.linear().labels.map((l) => [l.name, l.isGroup, l.parent && l.parent.name, l.team.id]),
     [['Purpose', true, null, 't1'], ['root', false, 'Purpose', 't1'], ['search_works', false, 'Purpose', 't1'], ['reading_list', false, 'Purpose', 't1']]);
@@ -73,7 +73,7 @@ test('2. no to all three: nothing is written, and the report says each was not s
   const { plan, apply } = m.both(['--tracker', 'none']);
   assert.deepStrictEqual(plan.json.changes, []);
   assert.strictEqual(apply.code, 0, apply.err);
-  assert.deepStrictEqual(states(apply), { tree: 'already', tracker: 'not_set_up', gate: 'not_set_up', panel: 'not_set_up' });
+  assert.deepStrictEqual(states(apply), { tree: 'already', tracker: 'not_set_up', gate: 'not_set_up', reminder: 'not_set_up', panel: 'not_set_up' });
   assert.deepStrictEqual(snap(m), before);
 });
 
@@ -111,6 +111,8 @@ test('4. settings.json with other hooks: they stay as they were, ours is added o
   const now = m.json('.claude/settings.json');
   assert.strictEqual(now.hooks.PreToolUse.length, 2);
   now.hooks.PreToolUse.pop();
+  assert.strictEqual(now.hooks.SessionStart.length, 1);
+  delete now.hooks.SessionStart;
   assert.deepStrictEqual(now, mine);
   assert.deepStrictEqual(Object.keys(now), Object.keys(mine), 'same order');
   assert.match(m.read('.claude/settings.json'), /^\{\n {4}"model"/);
@@ -362,6 +364,87 @@ test('panel: Herdr does not answer: blocked, nothing written', () => {
   assert.strictEqual(states(apply).panel, 'blocked');
   assert.match(row(apply, 'panel').detail, /start Herdr/i);
   assert.deepStrictEqual(snap(m), before);
+});
+
+const notifyFile = (m) => path.join(m.home, '.config', 'purpose-tree', 'notify.json');
+const recordOf = (m) => path.join(m.home, '.config', 'purpose-tree', 'panel', 'bookshelf.json');
+const asJson = (f) => JSON.parse(fs.readFileSync(f, 'utf8'));
+
+test('reminder: one hook next to the gate\'s, in the same file; the plan shows it; the hook runs as the settings have it', () => {
+  const m = machine();
+  const { plan, apply } = m.both(['--tracker', 'linear', '--project', 'Bookshelf', '--gate', '--remind']);
+  const shown = plan.json.changes.find((c) => c.step === 'reminder').add;
+  assert.strictEqual(states(apply).reminder, 'set_up');
+  const { hooks } = m.json('.claude/settings.json');
+  assert.deepStrictEqual([hooks.PreToolUse.length, hooks.SessionStart], [1, [shown]]);
+  const { execFileSync } = require('child_process');
+  const start = () => execFileSync('/bin/sh', ['-c', shown.hooks[0].command], { cwd: m.dir, encoding: 'utf8', env: { ...process.env, HOME: m.home, CLAUDE_PROJECT_DIR: m.dir } });
+  assert.strictEqual(start(), '', 'nothing answered: it says nothing');
+  m.write('purpose-tree.work.yaml', 'decisions:\n  - id: "D-1"\n    node: "root"\n    question: "SECRETQ"\n    options:\n      - label: "SECRETA"\n        cost: "SECRETC"\n    answer: "SECRETA"\n    choice: "A"\n    to_take: true\n');
+  assert.match(start(), /^[^\n]*D-1[^\n]*\n$/);
+  assert.doesNotMatch(start(), /SECRET/, 'the words of a card may come from someone else');
+});
+
+test('reminder: its script is gone: repaired by a plain run, left with --no-remind; settings that do not parse are not touched', () => {
+  const m = machine();
+  m.both(['--tracker', 'none', '--remind']);
+  const good = m.read('.claude/settings.json');
+  m.write('.claude/settings.json', good.replace(/[^" \\]*(\/purpose-decide\/scripts\/remind\.cjs)/, '/gone$1'));
+  assert.notStrictEqual(m.read('.claude/settings.json'), good, 'control');
+  assert.strictEqual(m.run(['status']).json.reminder.state, 'out_of_date');
+  assert.deepStrictEqual(m.run(['plan', '--no-remind']).json.changes, []);
+  assert.strictEqual(states(m.both([]).apply).reminder, 'set_up');
+  assert.strictEqual(m.read('.claude/settings.json'), good);
+  m.write('.claude/settings.json', '{oops');
+  assert.strictEqual(states(m.both(['--remind']).apply).reminder, 'blocked');
+  assert.strictEqual(m.read('.claude/settings.json'), '{oops');
+});
+
+test('notify: written with the panel; a program of the human\'s own stays; one that is gone is replaced; a broken file is left', () => {
+  const m = machine();
+  m.both(PANEL);
+  const { run } = asJson(notifyFile(m));
+  assert.ok(run.length === 2 && run.every((x) => path.isAbsolute(x) && fs.existsSync(x)), run.join(' '));
+  const set = (text) => fs.writeFileSync(notifyFile(m), text);
+  const own = '{"run":["say","done"]}';
+  set(own);
+  assert.strictEqual(states(m.both([]).apply).notify, 'already');
+  assert.strictEqual(fs.readFileSync(notifyFile(m), 'utf8'), own);
+  set(JSON.stringify({ run: [run[0], '/gone/purpose-decide/scripts/notify-herdr.cjs'] }));
+  assert.strictEqual(states(m.both([]).apply).notify, 'set_up');
+  assert.deepStrictEqual(asJson(notifyFile(m)).run, run);
+  set('{oops');
+  assert.strictEqual(states(m.both([]).apply).notify, 'blocked');
+  assert.strictEqual(fs.readFileSync(notifyFile(m), 'utf8'), '{oops');
+});
+
+test('a panel an earlier version set up: a plain run notes where the skills are, and touches the job no more than that', () => {
+  const m = machine();
+  m.both(PANEL);
+  const full = fs.readFileSync(recordOf(m), 'utf8');
+  const { skills, ...before } = JSON.parse(full);
+  assert.ok(fs.existsSync(path.join(skills, 'purpose-decide', 'scripts', 'decide.cjs')));
+  fs.writeFileSync(recordOf(m), JSON.stringify(before) + '\n');
+  const calls = MAC ? m.launchctl().calls.filter((c) => c !== 'print').length : 0;
+  const { plan, apply } = m.both([]);
+  assert.deepStrictEqual(plan.json.changes.map((c) => c.step), ['refresh']);
+  assert.strictEqual(states(apply).refresh, MAC ? 'set_up' : 'yours_to_do');
+  assert.strictEqual(fs.readFileSync(recordOf(m), 'utf8'), full);
+  if (MAC) assert.strictEqual(m.launchctl().calls.filter((c) => c !== 'print').length, calls, 'the job was not loaded again');
+});
+
+test('refresh --no-fetch: the data file is written with the last tasks, and no tracker is asked', () => {
+  const m = machine();
+  m.both(ALL);
+  const out = path.join(m.app, 'purpose-tree', 'bookshelf.json');
+  const tasks = recordOf(m).replace(/\.json$/, '.tasks.json');
+  const last = fs.readFileSync(tasks, 'utf8');
+  fs.rmSync(out);
+  const refresh = path.join(__dirname, '..', '..', 'purpose-tree', 'adapters', 'views', 'herdr', 'refresh.cjs');
+  const r = require('child_process').spawnSync(process.execPath, [refresh, '--no-fetch', '--repo', m.dir, '--out', out, '--tasks', tasks], { cwd: m.top, encoding: 'utf8', env: { PATH: '/usr/bin:/bin', HOME: m.home } });
+  assert.deepStrictEqual([r.status, r.stderr], [0, ''], 'without a key: it did not ask');
+  assert.strictEqual(asJson(out).sources.tasks.state, 'ok');
+  assert.strictEqual(fs.readFileSync(tasks, 'utf8'), last);
 });
 
 test('Linear refuses the write (a read-only key): the report says failed and what is left', () => {

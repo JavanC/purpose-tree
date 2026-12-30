@@ -1,10 +1,11 @@
 // 資料層：把 view.cjs --json（每個專案一個檔）轉成面板畫的形狀。面板其餘部分（main.js、logic.js…）沿用原本的私人面板。
 // 對應：樹 → doc（docFromView）；task state → active 轉圈（today 的 working）、waiting 紅字（票的 needsDecision）；
-// decisions[] → 原本 board 的決策卡。面板不寫入：按選項或「其他…」只顯示 decide.cjs answer 指令（answerHint）。
+// decisions[] → 原本 board 的決策卡。面板自己不寫檔：按了就跑 decide.cjs answer（answerRun），由它記下並通知 agent；
+// 不知道專案在哪（沒有 /pt-plant 的安裝紀錄）就只顯示指令（answerHint）。to_take[] → 已答、還沒有 agent 接手的（takingFromView）。
 
 import { W } from "./words.js";
 
-export const VIEW_SRC = "view"; // 卡片來源：view json 的 decisions[]（面板自己回答：顯示指令，不寫入）
+export const VIEW_SRC = "view"; // 卡片來源：view json 的 decisions[]（面板自己回答：跑 decide.cjs）
 
 const str = (v) => (typeof v === "string" ? v : "");
 const list = (a) => (Array.isArray(a) ? a : []).filter((t) => t && t.id != null); // 任務清單：缺或壞＝空
@@ -40,7 +41,8 @@ function notesOf(j) {
   const newer = [j, src, j.sources.checks].some((x) => x?.schema_version > SCHEMA_VERSION);
   const byState = new Map();
   for (const t of list(src.unknown_states)) byState.set(str(t.state), [...(byState.get(str(t.state)) ?? []), String(t.id)]);
-  return [...(newer ? [W.newerFile] : []),
+  const unread = Array.isArray(j.sources.decisions?.warnings) ? j.sources.decisions.warnings.length : 0;
+  return [...(newer ? [W.newerFile] : []), ...(unread ? [W.unreadCards(unread)] : []),
     ...[...byState].map(([state, ids]) => W.unknownState(state, ids.slice(0, MAX_IDS), Math.max(0, ids.length - MAX_IDS)))];
 }
 
@@ -92,8 +94,8 @@ export function todayFromViews(texts) {
   return { items, date: "" };
 }
 
-// decisions[] → 面板的卡片形狀（同 plugins.js 的卡片，plugin＝VIEW_SRC，由面板自己回答：顯示指令）。
-// 細節（預設收起）＝提問日、目的路徑、怎麼記下答案
+// decisions[] → 面板的卡片形狀（同 plugins.js 的卡片，plugin＝VIEW_SRC，由面板自己回答）。
+// 細節（預設收起）＝提問日、目的路徑
 export function cardsFromView(text, slug) {
   const r = read(text);
   if (r.err) return [];
@@ -101,25 +103,94 @@ export function cardsFromView(text, slug) {
   const pathOf = (id) => { const out = []; for (let cur = id, hop = 0; cur && parent.has(cur) && hop < 100; cur = parent.get(cur), hop++) out.unshift(cur); return out.join(" › "); };
   return (Array.isArray(r.j.decisions) ? r.j.decisions : []).filter((d) => d && d.id != null).map((d) => {
     const opts = (Array.isArray(d.options) ? d.options : []).filter((o) => o && o.label != null);
-    const uid = `${slug}:${d.id}`;
+    const uid = `${slug}:${d.id}${str(d.rev) ? `:${d.rev}` : ""}`; // 合併後可能有兩張同號的卡
     const c = {
-      key: `${VIEW_SRC}:${uid}`, plugin: VIEW_SRC, uid, id: String(d.id), title: str(d.question), ticket: str(d.task), project: slug, text: "",
+      key: `${VIEW_SRC}:${uid}`, plugin: VIEW_SRC, uid, id: String(d.id), rev: str(d.rev), title: str(d.question), ticket: str(d.task), project: slug, text: "",
       buttons: opts.map((o) => ({ label: String(o.label), desc: str(o.cost), star: false })),
       reply: true, note: "", links: [], state: "", error: "",
     };
     const path = pathOf(str(d.node));
     const status = [str(d.asked) ? W.asked(d.asked) : "", path ? W.purposePath(path) : ""].filter(Boolean).join("  ");
-    c.details = [status, W.recordAnswer(answerCommand(c))].filter(Boolean);
+    c.details = [status].filter(Boolean);
     return c;
   });
 }
 
 const letter = (i) => String.fromCharCode(65 + i);
 const labels = (c) => c.buttons.map((b) => b.label);
+const sq = (s) => `'${String(s).replace(/'/g, `'\\''`)}'`; // 給人貼進 shell 的指令：單引號裡什麼都不會被執行
 export const answerCommand = (c) => `decide.cjs answer --id ${c.id} --choice ${labels(c).map((_, i) => letter(i)).join("|") || "A"}`;
-// 按了選項或送出「其他…」：面板不寫入，回要跑的指令
+// 記下這個答案要跑的指令，給沒有安裝紀錄的專案顯示
 export function answerHint(c, label, text = "") {
-  if (text) return W.recordAnswer(`decide.cjs answer --id ${c.id} --text ${JSON.stringify(text)}`);
+  if (text) return W.recordAnswer(`decide.cjs answer --id ${c.id} --text ${sq(text)}`);
   const i = labels(c).indexOf(label);
   return W.recordAnswer(i < 0 ? answerCommand(c) : `decide.cjs answer --id ${c.id} --choice ${letter(i)}`);
+}
+
+// ───── 按下就記錄 ─────
+// 要跑哪支程式、在哪個資料夾跑，只讀 /pt-plant 寫在家目錄的安裝紀錄，不讀資料檔：資料檔可能是別的程式寫的。
+// 每個參數分開交給系統，不經 shell，所以題目或答案裡的文字不會變成指令。
+export const RUN_MS = 25000; // 比 decide.cjs 等通知程式的 15 秒長
+export const recordFile = (home, slug) => `${home}/.config/purpose-tree/panel/${slug}.json`;
+const abs = (p) => typeof p === "string" && p.startsWith("/");
+// null＝沒有紀錄；false＝有，但不能用（舊版寫的沒有 skills，或壞了）：重跑 /pt-plant 就會補上
+export function recordOf(text) {
+  if (text == null) return null;
+  let r;
+  try { r = JSON.parse(text); } catch { return false; }
+  return Boolean(r) && abs(r.repo) && abs(r.node) && abs(r.skills) && { repo: r.repo, node: r.node, skills: r.skills };
+}
+const decide = (rec, c, args) => ({ command: rec.node, cwd: rec.repo,
+  args: [`${rec.skills}/purpose-decide/scripts/decide.cjs`, args[0], "--id", c.id, ...(c.rev ? ["--rev", c.rev] : []), ...args.slice(1), "--json"] });
+export function answerRun(rec, c, { index = -1, text = "" }) {
+  return decide(rec, c, ["answer", ...(text ? ["--text", text] : ["--choice", letter(index)])]);
+}
+export const tellRun = (rec, c) => decide(rec, c, ["notify"]);
+// 記下之後馬上重寫這個專案的資料檔（用上次的任務，不連線），不等背景工作
+export const refreshRun = (rec, { dir, home, slug }) => ({ command: rec.node, cwd: rec.repo,
+  args: [`${rec.skills}/purpose-tree/adapters/views/herdr/refresh.cjs`, "--no-fetch", "--repo", rec.repo, "--out", `${dir}/${slug}.json`, "--tasks", recordFile(home, slug).replace(/\.json$/, ".tasks.json")] });
+
+// 跑完的結果：r＝exec 的回傳；起不來＝{ error }；太久沒回＝null
+const lastLine = (s) => str(s).trim().split("\n").at(-1) ?? "";
+// 沒成功的原因，一行。程式、node 或專案資料夾搬走了＝重跑 /pt-plant；node 當掉時最後一行只是版本號，取錯誤那行
+function why(r) {
+  const err = str(r.stderr);
+  if (/No such file|os error 2\b/.test(r.error ?? "") || /^Error: Cannot find module/m.test(err)) return W.rerun;
+  return r.error || (/^\w*Error: .*$/m.exec(err)?.[0] ?? lastLine(err)) || `exit ${r.code}`;
+}
+const outOf = (r) => { try { return JSON.parse(lastLine(r.stdout)) ?? {}; } catch { return {}; } };
+// → { ok, note, answer }：answer＝檔案裡記下的那句
+export function answerResult(r) {
+  if (!r) return { ok: false, note: W.notSure };
+  if (r.code !== 0) return { ok: false, note: W.notRecorded(why(r).replace(/^Not recorded: /, "")) };
+  const j = outOf(r);
+  return { ok: true, note: toldNote(j), answer: str(j.answer) };
+}
+export function tellResult(r) {
+  if (!r) return W.maybeTold;
+  return toldNote(outOf(r)) || W.notTold(why(r));
+}
+// 資料檔重寫了＝""，沒有＝原因（refresh.cjs 的那行前面有時間）
+export function refreshResult(r) {
+  if (!r) return "timeout";
+  return r.code === 0 ? "" : why(r).replace(/^\d{4}-\S+Z /, "");
+}
+function toldNote(j) {
+  if (j.told === "sent") return W.told;
+  if (j.told === "none") return W.noNotifier;
+  if (j.told === "unsure") return W.maybeTold;
+  return j.told ? W.notTold(str(j.said) || j.told) : "";
+}
+
+// to_take[] → 一題一行：已經答了，還沒有 agent 接手。最新的在前
+export const takingKey = (slug, id, rev, answer) => `${slug}:${id}:${rev}:${answer}`; // 改了答案就是另一行：上一個答案的通知結果不留在這行
+export const MAX_TAKING = 4;
+const MAX_ANSWER = 24;
+export function takingFromView(text, slug) {
+  const r = read(text);
+  if (r.err) return [];
+  return list(r.j.to_take).map((d) => {
+    const answer = str(d.choice) || str(d.answer);
+    return { key: takingKey(slug, d.id, str(d.rev), str(d.answer)), id: String(d.id), rev: str(d.rev), project: slug, text: W.taking(String(d.id), [...answer].length > MAX_ANSWER ? `${[...answer].slice(0, MAX_ANSWER).join("")}…` : answer) };
+  }).reverse();
 }

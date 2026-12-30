@@ -11,7 +11,7 @@ import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, ScrollHandle } from "gpui-base";
 import { theme, home, appHome, readTextFile, watchFolder, exec, props, spaces, shared, setShared, run } from "herdr";
 import { CARDS_KEY, REQUESTS_KEY, ACK_MS, pluginCards, pluginNotices, pluginErrors, addRequest, settlePending, maxSeen } from "./plugins.js";
-import { docFromView, todayFromViews, cardsFromView, answerHint, VIEW_SRC } from "./view-data.js";
+import { docFromView, todayFromViews, cardsFromView, takingFromView, takingKey, answerHint, answerRun, answerResult, tellRun, tellResult, refreshRun, refreshResult, recordFile, recordOf, MAX_TAKING, RUN_MS, VIEW_SRC } from "./view-data.js";
 import { W, setLang } from "./words.js";
 import { dot, ticketDot, visibleRows, ticketLabel, groupCards, flaggedNodes, scopeDoc, parseViews, viewFor, migrateViews, viewLabel, viewState, ticketBucket, toggleNode, reviewList, parseNames, looseCards, projectFlagged, firstTabCard, projectsFrom, pickProject, projectLabel, parseCollapsed, spaceColor, projectDotColor, projectNameTone, nodeTone, cardTitle, dedupeTicket, orderTickets, ticketSpinTone, TICKET_MARK, selectNode, selectTicket, pathMarks, shortDate, ticketTail, FLOW, flowFrames, cellFrames, cellsFor, ROW, LINE, CORNER_H, SEG_START, decideCard, switchStyle, tabTicketCount, statusColors, cardsVisible, parseOrder, applyOrder, reorder, dropLine, tabFlagged, decideTicket, projectCards, nextStop, autoPick,firstPickTicket, pickInNode, clickPurpose, revealPath, buttonText, wrapUnits, OTHER, shortIds, dragNext, dropOn, parseSpaceMap, parseKept, detailsOpen, parseColorMap, projectFills } from "./logic.js";
 import { ymd, bucket, tabFor, parseTabs, projectInTab, isPersonalSource, parseTabMap, parsePanel } from "./today.js";
@@ -54,7 +54,12 @@ export default class PurposeTree extends View {
     this.config = props()?.config || `${this.dir}/${CONFIG}`;
     this.today = { items: [] }; // 進行中／等人處理：load() 從各專案的 task state 算
     this.viewCards = []; // 決策卡：load() 從各專案的 decisions[] 讀
+    this.taking = []; // 答了、還沒有 agent 接手的：load() 從各專案的 to_take[] 讀
+    this.busy = {}; // 正在記下答案或通知的卡：key → true，跑完才能再按
+    this.failed = {}; // 沒記成的卡：key → 原因；this.said：通知的結果，key → 一句話
+    this.said = {};
     this.asking = null; this.err = ""; this.hint = "";
+    this.drafts = {}; // 「其他…」打到一半的字：卡片 key → 文字
     this.pending = {}; // 按了、plugin 還沒看到的卡（藏起來，連按不會送兩次）：卡片 key → { plugin, seq, at }
     this.listScroll = ScrollHandle.new(); this.looseScroll = ScrollHandle.new(); // 專案清單、最下面那區
     this.input = InputState.new({ placeholder: W.otherPlaceholder });
@@ -81,7 +86,7 @@ export default class PurposeTree extends View {
           }
         }
         // props.pick＝"<卡片編號>|<按鈕>"：截圖／端到端用，模擬按卡片按鈕（"<編號>|" 後面接文字＋"?" 結尾＝送「其他…」的文字），
-        // 走跟真按鈕同一條路（view json 的卡顯示指令；plugin 的卡寫請求給 plugin）
+        // 走跟真按鈕同一條路（view json 的卡跑 decide.cjs；plugin 的卡寫請求給 plugin）
         if (props()?.pick && !this.picked) {
           this.picked = true;
           await new Promise((res) => cx.timer.after(1500, () => res()));
@@ -121,6 +126,7 @@ export default class PurposeTree extends View {
     this.texts = texts;
     this.today = todayFromViews(texts);
     this.viewCards = Object.entries(texts).flatMap(([p, text]) => cardsFromView(text, p));
+    this.taking = Object.entries(texts).flatMap(([p, text]) => takingFromView(text, p));
     this.tabMap = tabMap;
     this.spaceMap = spaceMap;
     this.colorMap = parseColorMap(cfg);
@@ -357,7 +363,7 @@ export default class PurposeTree extends View {
         .on_hover((hovered, cx) => { if (!hovered && this.drag) { this.drag = null; cx.notify(); } })
         .children([...(this.projects.length ? [] : W.noProjects).map((x) => note(x, t.muted)), ...blocks.flat()]))
       .children([this.err, ...pluginErrors(this.plugins(), Date.now())].filter(Boolean).map((m) => div().px(14).py(6).text_size(11).text_color(t.blocked).child(m)))
-      // 按了 view json 卡片的選項：面板不寫入，這裡顯示記下答案的指令
+      // 不知道專案在哪（沒有安裝紀錄）：這裡顯示記下答案的指令
       .when(Boolean(this.hint), (el) => el.child(h_flex().id("pt-hint").px(14).py(6).flex_wrap().text_size(11).text_color(t.muted).cursor_pointer()
         .on_click((_e, cx) => { this.hint = ""; cx.notify(); }).children(wrapUnits(this.hint).map((u) => div().flex_none().child(u)))))
       // plugin 的提示列：一則一行，有 action 就多一顆按鈕（按了交給那個 plugin）
@@ -365,13 +371,14 @@ export default class PurposeTree extends View {
         .child(div().flex_1().child(n.text))
         .when(Boolean(n.action), (el) => el.child(div().id(`pt-notice-act-${n.key}`).px(6).rounded(4).bg(t.hover).cursor_pointer().child(n.action)
           .on_click((_e, cx) => { cx.stop_propagation(); this.pressNotice(n, cx); })))))
+      .children(this.takingRows(shown, t))
       .children(looseArea)
       .children(cur?.doc ? this.reviewFooter(cur.doc, t) : []);
   }
 
   // ───── 決策卡片 ─────
-  // 兩種來源：view json 的 decisions[]（面板自己回答：顯示指令），和 plugin mod 發佈在 shared 的卡（plugins.js）。
-  // plugin 的卡按了只寫一筆請求、叫醒那個 plugin；面板不執行指令、不送訊息。
+  // 兩種來源：view json 的 decisions[]（面板自己回答：跑 decide.cjs），和 plugin mod 發佈在 shared 的卡（plugins.js）。
+  // plugin 的卡按了只寫一筆請求、叫醒那個 plugin；面板不替它執行指令、不送訊息。
   // props.plugins：截圖用，代替 shared 的 plugin 卡片（{ [plugin]: { cards, notices, error } }，at 自動補上）
   plugins() {
     const fake = props()?.plugins;
@@ -381,7 +388,8 @@ export default class PurposeTree extends View {
 
   // 還沒回答的卡片；分頁由 groupCards 對到的專案決定。view json 的卡在前，plugin 的卡接後
   openCards() {
-    return [...this.viewCards, ...pluginCards(this.plugins(), Date.now()).filter((c) => !this.pending[c.key])];
+    const own = this.viewCards.map((c) => ({ ...c, note: this.busy[c.key] ? W.recording : c.note, error: this.failed[c.key] ?? "" }));
+    return [...own, ...pluginCards(this.plugins(), Date.now()).filter((c) => !this.pending[c.key])];
   }
 
   // 一筆請求給 plugin：寫進 shared，再用 run 叫醒它（mod 的 nextCommand 只收得到名稱，內容放 shared）。回傳這筆的 seq
@@ -402,10 +410,88 @@ export default class PurposeTree extends View {
     cx.notify();
   }
 
-  // 按了卡片的按鈕：「其他…」開輸入框；view json 的卡顯示記下答案的指令；plugin 的卡交給 plugin
+  // 這個專案的安裝紀錄（/pt-plant 寫在家目錄）；沒有＝null
+  async recordFor(p) { return recordOf(await readTextFile(recordFile(home(), p)).catch(() => null)); }
+
+  // 跑一支程式：回 exec 的結果；起不來＝{ code: -1, error }；太久沒回＝null（可能已經做了）
+  async runProgram({ command, args, cwd }, cx) {
+    const late = new Promise((res) => cx.timer.after(RUN_MS, () => res(null)));
+    const ran = exec(command, args, { cwd, timeout: RUN_MS + 5000 }).catch((e) => ({ code: -1, stdout: "", stderr: "", error: one(String(e?.message ?? e)) }));
+    return Promise.race([ran, late]);
+  }
+
+  // 回答 view json 的卡：記下 → 重寫資料檔 → 重讀。沒記成：卡片留著、寫原因，「其他…」打的字也還在輸入框
+  answer(c, given, cx) {
+    if (this.busy[c.key]) return; // 還在記上一下
+    delete this.failed[c.key]; this.hint = "";
+    this.during(c.key, cx, async (cx) => {
+      const rec = await this.recordFor(c.project);
+      if (rec === null) { this.hint = answerHint(c, c.buttons[given.index]?.label, given.text); this.closeAsk(c.key); }
+      else if (!rec) this.failed[c.key] = W.notRecorded(W.rerun);
+      else {
+        const r = answerResult(await this.runProgram(answerRun(rec, c, given), cx));
+        if (r.ok) this.closeAsk(c.key);
+        if (r.note && r.ok) this.said[takingKey(c.project, c.id, c.rev, r.answer)] = r.note;
+        // 沒記成也重寫：可能在別處答了，或逾時但其實記下了，卡就會消失
+        const old = await this.rewrite(rec, c.project, cx);
+        if (!r.ok) this.failed[c.key] = r.note;
+        else if (old) this.failed[c.key] = W.notShown(old);
+      }
+    });
+  }
+  // 做這件事時 key 不能再按；中途丟錯也要放開，不然那張卡到面板重開前都按不動
+  during(key, cx, work) {
+    this.busy[key] = true;
+    cx.notify();
+    cx.spawn(async (cx) => {
+      try { await work(cx); } finally { delete this.busy[key]; cx.notify(); }
+    });
+  }
+  // 重寫這個專案的資料檔再重讀；回畫面沒更新的原因，成了＝""
+  async rewrite(rec, slug, cx) {
+    const old = refreshResult(await this.runProgram(refreshRun(rec, { dir: this.dir, home: home(), slug }), cx));
+    const unread = await this.load().then(() => "", (e) => one(String(e?.message ?? e)));
+    return old || unread;
+  }
+  // 輸入框只有一個：開另一張卡的「其他…」時，這張打到一半的字先收進 drafts
+  openAsk(key) {
+    if (this.asking) this.drafts[this.asking] = this.input.value();
+    this.asking = key; this.input.set_value(this.drafts[key] ?? ""); this.input.focus();
+  }
+  closeAsk(key) {
+    delete this.drafts[key];
+    if (this.asking === key) { this.asking = null; this.input.set_value(""); }
+  }
+
+  // 「等接手」那行：再通知一次
+  tell(d, cx) {
+    if (this.busy[d.key]) return;
+    this.during(d.key, cx, async (cx) => {
+      const rec = await this.recordFor(d.project);
+      if (!rec) this.said[d.key] = W.notTold(W.rerun);
+      else {
+        this.said[d.key] = tellResult(await this.runProgram(tellRun(rec, d), cx));
+        await this.rewrite(rec, d.project, cx); // 通知不了也可能是剛被接手：重讀一次就知道
+      }
+    });
+  }
+
+  // 答了、還沒有 agent 接手的：一題一行，按了再通知一次。接手後（資料檔重寫）就不見。有話要說的排前面，不會被「還有 N 題」蓋掉
+  takingRows(shown, t) {
+    const says = (d) => Boolean(this.busy[d.key] || this.said[d.key]);
+    const all = this.taking.filter((d) => shown.includes(d.project)).sort((a, b) => says(b) - says(a));
+    const more = all.length - MAX_TAKING;
+    return [...all.slice(0, MAX_TAKING).map((d) => h_flex().id(`pt-taking-${d.key}`).px(14).py(5).gap(8).items_start().text_size(11).text_color(t.muted).cursor_pointer()
+      .hover((s) => s.bg(t.hover)).on_click((_e, cx) => { cx.stop_propagation(); this.tell(d, cx); })
+      .child(h_flex().flex_1().min_w(0).flex_wrap().children(wrapUnits([d.text, this.busy[d.key] ? "" : this.said[d.key]].filter(Boolean).join(" · ")).map((u) => div().flex_none().child(u))))
+      .child(div().flex_none().text_color(t.foreground).child(this.busy[d.key] ? W.telling : W.tellAgain))),
+    ...(more > 0 ? [div().px(14).py(5).text_size(11).text_color(t.dim).child(W.moreTaking(more))] : [])];
+  }
+
+  // 按了卡片的按鈕：「其他…」開輸入框；view json 的卡記下答案；plugin 的卡交給 plugin
   pick(c, label, i, cx) {
-    if (label === ASK) { this.asking = c.key; this.input.set_value(""); this.input.focus(); cx.notify(); return; }
-    if (c.plugin === VIEW_SRC) { this.hint = answerHint(c, label); cx.notify(); return; }
+    if (label === ASK) { this.openAsk(c.key); cx.notify(); return; }
+    if (c.plugin === VIEW_SRC) { this.answer(c, { index: i }, cx); return; }
     this.press(c, { button: label, index: i }, cx);
   }
 
@@ -419,9 +505,9 @@ export default class PurposeTree extends View {
     const text = this.input.value().trim();
     const it = this.allCards.find((c) => c.key === this.asking);
     if (!text) return;
-    this.asking = null;
+    if (it?.plugin === VIEW_SRC) { this.answer(it, { text }, cx); return; } // 記下了才收起輸入框
+    this.closeAsk(this.asking);
     if (!it) { this.err = W.gone; cx.notify(); return; }
-    if (it.plugin === VIEW_SRC) { this.hint = answerHint(it, "", text); cx.notify(); return; } // 面板不寫入，顯示指令
     this.press(it, { text }, cx);
   }
 

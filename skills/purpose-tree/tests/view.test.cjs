@@ -33,7 +33,7 @@ function repo({ tree = TREE, work, decisions, tasks, checks } = {}) {
   execFileSync('git', ['init', '-q'], { cwd: dir });
   if (tree !== null) fs.writeFileSync(path.join(dir, 'purpose-tree.yaml'), tree);
   if (work !== undefined) fs.writeFileSync(path.join(dir, 'purpose-tree.work.yaml'), work);
-  if (decisions !== undefined) fs.writeFileSync(path.join(dir, 'purpose-tree.decisions.yaml'), decisions);
+  if (decisions !== undefined) fs.writeFileSync(path.join(dir, 'purpose-tree.work.yaml'), `${work === undefined ? '' : work}${decisions}`);
   const put = (name, v) => { if (v === undefined) return null; const f = path.join(dir, name); fs.writeFileSync(f, typeof v === 'string' ? v : JSON.stringify(v)); return f; };
   const tasksFile = put('tasks.json', tasks);
   const checksFile = put('checks.json', checks);
@@ -108,9 +108,11 @@ test('work_state_glance: an open decision card on a task marks it waiting; an an
   });
   assert.deepStrictEqual(node(r.view(), 'retry_ok').tasks.map((t) => [t.id, t.state]), [['T-1', 'waiting'], ['T-2', 'active']]);
   // The open card is in the json for views that draw cards (herdr); the answered one is not.
-  assert.deepStrictEqual(r.view().decisions, [{ id: 'D-1', node: 'retry_ok', task: 'T-1', asked: '2026-12-18', question: 'q', options: [{ label: 'a', cost: 'x' }, { label: 'b', cost: 'y' }] }]);
+  const { rev, ...card } = r.view().decisions[0];
+  assert.match(rev, /^[0-9a-f]{8}$/);
+  assert.deepStrictEqual([card], [{ id: 'D-1', node: 'retry_ok', task: 'T-1', asked: '2026-12-18', question: 'q', options: [{ label: 'a', cost: 'x' }, { label: 'b', cost: 'y' }] }]);
   assert.deepStrictEqual(r.view({ node: 'billing' }).decisions, [], '--node keeps only cards under the shown nodes');
-  assert.deepStrictEqual(repo().view().decisions, [], 'no decisions file: an empty list');
+  assert.deepStrictEqual(repo().view().decisions, [], 'no cards: an empty list');
 });
 
 test('work_state_glance: an open card with no id still marks its task waiting; it is left out of decisions[] (nothing to answer it by)', () => {

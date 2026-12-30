@@ -24,7 +24,8 @@ a person, next to the agents doing the work.
 
 - **The word on a button is how it is now.** Press it to switch.
 - Click a red tab or project to go to the card that waits. Click a task to open its card, or its date to open its link.
-- Pressing an option does not record your answer yet. The panel shows a command: run it, or give it to your agent.
+- Pressing an option records your answer and tells the agents working in that repo. A line at the bottom stays until one of
+  them takes it; click the line to tell them again.
 
 Something else on the panel? Ask your agent; it has [the full guide](../../../references/herdr-panel.md).
 

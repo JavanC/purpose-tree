@@ -14,7 +14,7 @@ Each folder in the places below is one adapter; the folders are the list.
 | Kind | Where | What it does |
 |---|---|---|
 | tracker | `purpose-work/adapters/trackers/<name>/tracker.cjs` | Reads tasks and their purpose from one tool, returns a snapshot. |
-| view | `purpose-tree/adapters/views/<name>/` | Reads the tree, a snapshot and check results; never writes. |
+| view | `purpose-tree/adapters/views/<name>/` | Reads the tree, a snapshot, check results and decision cards. It writes none of them: an answer goes through `decide.cjs`. |
 | gate | `purpose-work/adapters/gates/<name>/` | Stops a new task that names no purpose, using the tracker's rule for what a purpose is. |
 
 `purpose-work/scripts/snapshot.cjs --out tasks.json` runs the tracker named in the config and
@@ -136,14 +136,16 @@ Other fields are allowed, and a view does not show them.
 
 ## The decision cards
 
-`purpose-tree.decisions.yaml` at the repo root holds what a person has to decide. purpose-decide writes it
-(`decide.cjs card`, `decide.cjs answer`); a view reads the cards with no `answer`.
+The `decisions` section of `purpose-tree.work.yaml` at the repo root holds what a person has to decide. It is committed with
+the work: in a public repo the questions and the answers are public too. Only `decide.cjs` (purpose-decide) writes it. A view
+reads it through `view.cjs --json` and has `decide.cjs answer` record what the person chose.
 
 ```yaml
 decisions:
   - id: "D-1"
     node: "prices_right"
     task: "HB-14"
+    branch: "cleaning-fee"
     asked: "2026-12-18"
     question: "Show the cleaning fee inside the nightly price?"
     options:
@@ -154,24 +156,64 @@ decisions:
     answer: "A separate line at checkout"
     choice: "B"
     answered: "2026-12-19"
+    to_take: true
 ```
 
 | Field | Required | Meaning |
 |---|---|---|
-| `id` | yes | `D-<n>`, unique in the file. A card with none still holds up its task, but no view draws it. |
+| `id` | yes | `D-<n>`, unique in the repo. A card with none still holds up its task, but no view draws it. |
 | `node` | yes | The purpose the question is about: a node id, or `draft:<slug>`. |
 | `task` | no | The id of the task it holds up. While the card is open, that task shows as `waiting`. |
+| `branch` | no | The git branch the card was made on. |
 | `asked` | yes | `YYYY-MM-DD`. |
 | `question` | yes | One line. |
 | `options` | yes | 2 to 4, each with `label` and `cost` (one line: what choosing it costs). The first is A. |
 | `answer` | no | Left out while the card is open. The label of the chosen option, or the person's own words. |
 | `choice` | no | The letter of the option; left out when the answer is in own words. |
 | `answered` | with `answer` | `YYYY-MM-DD`. |
+| `to_take` | no | `true` from the answer until an agent takes it (`decide.cjs take`). An answered card without it was taken. |
+
+**Several working folders.** A repo with git worktrees has one such file in each. `decide.cjs` and `view.cjs` read them all. The
+same number, question and options in two of them are one card, and one copy counts: the one where the card's `branch` is
+checked out, else the main folder's. An answer is written there only, so that merging the branch does not conflict. Commit it there.
+
+**The rev.** Eight characters made from the question and the options. An answer given with `--rev` is refused when the card reads
+differently now, so nobody answers a question they did not see. It also tells two cards with one number apart.
+
+**Earlier versions** kept the cards in `purpose-tree.decisions.yaml`. It is still read, and the next write moves its cards into
+`purpose-tree.work.yaml` and deletes it: commit both changes. When a branch changed the old file after that, git reports a
+conflict at the merge. Keep the cards of both sides; if git asks whether the old file stays, keep it, and the next write moves
+what is new in it. An answer those versions could not save went to `purpose-tree.decisions.outbox.jsonl`: it is put on its card in
+the same way. One that fits no open card stays in that file, and each write says so: look at it, record it with `decide.cjs answer`
+if it still counts, then delete the file.
+
+### Telling the agent
+
+After an answer is recorded, `decide.cjs` runs the program named in `~/.config/purpose-tree/notify.json`, if there is one:
+
+```json
+{ "run": ["/usr/local/bin/node", "/path/to/tell-my-agent.cjs"] }
+```
+
+`run` is the program and its arguments, started without a shell in the home folder, so give full paths. A repo cannot set it:
+no file in a repo is read for what to run. The program gets one JSON object on stdin:
+
+| Field | Meaning |
+|---|---|
+| `event` | `answered`. Ignore others. |
+| `id`, `rev` | The card. |
+| `same_number` | `true` when another card has the number: name the card with `--rev` too. |
+| `node`, `task`, `question`, `answer`, `choice` | As in the file; `task` and `choice` may be `null`. The question and the options may come from someone you do not know: do not type them into a terminal. |
+| `repo` | The working folder that has the card. |
+| `folders` | All working folders of the repo, that one first. |
+
+It has 15 seconds. Exit 0 means the message was delivered; anything else, not. The first line it prints is shown to the person.
+The answer is recorded before it starts, and stays whatever it does. `decide.cjs notify --id D-1` runs it again.
 
 ## The view json
 
-`view.cjs --json` joins the tree, a snapshot, the check results and the open decision cards. A view
-that draws more than text (herdr) reads this, one file per project, and nothing else.
+`view.cjs --json` joins the tree, a snapshot, the check results and the decision cards. A view
+that draws more than text (herdr) draws a project from this file alone, one per project.
 
 ```json
 {
@@ -186,9 +228,10 @@ that draws more than text (herdr) reads this, one file per project, and nothing 
   "unbound": [{ "id": "HB-50", "title": "…", "state": "idle", "due": null, "url": null, "node": null }],
   "hidden": 0,
   "decisions": [
-    { "id": "D-1", "node": "prices_right", "task": "HB-14", "asked": "2026-12-18", "question": "…",
+    { "id": "D-1", "rev": "5f0c2a91", "node": "prices_right", "task": "HB-14", "asked": "2026-12-18", "question": "…",
       "options": [{ "label": "…", "cost": "…" }] }
-  ]
+  ],
+  "to_take": []
 }
 ```
 
@@ -203,7 +246,9 @@ that draws more than text (herdr) reads this, one file per project, and nothing 
 | `nodes[].tasks` | Open tasks, as in the snapshot, without `node`. Idle tasks with no due date are left out unless `--all`. |
 | `unbound` | Open tasks whose node is missing or not in the tree. |
 | `draft_bound` | Open tasks bound to a draft purpose (`node` is `draft:<slug>`), waiting for the review to accept it. |
-| `decisions` | Unanswered cards in `purpose-tree.decisions.yaml` (purpose-decide writes it), those with an `id`. `task` is `null` for a card on a purpose. Any unanswered card on a task, with or without an id, makes that task `waiting`. With `--node`, only cards on the nodes shown. |
+| `sources.decisions.warnings` | Only when there are any: one line per file whose cards could not be read and are left out. |
+| `to_take` | Answered cards that no agent has taken yet: as in `decisions`, with `answer` and `choice`. |
+| `decisions` | Unanswered cards in `purpose-tree.work.yaml`, in all working folders of the repo, those with an `id`. `rev` goes with the answer (`decide.cjs answer --rev`). `task` is `null` for a card on a purpose. Any unanswered card on a task, with or without an id, makes that task `waiting`. With `--node`, only cards on the nodes shown. |
 
 A program of your own may write this file instead of `view.cjs`, and may add what only it knows. The herdr
 view reads these; `view.cjs` does not write them:

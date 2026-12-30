@@ -26,7 +26,7 @@ const { SCHEMA_VERSION } = require(path.join(LIB, 'contract.cjs'));
 const { setField, confirmNodes } = require(path.join(LIB, 'edit.cjs'));
 const { readPending, PENDING_FILE } = require(path.join(LIB, 'pending.cjs'));
 const { inventory, intentDocs, tracked } = require(path.join(LIB, 'inventory.cjs'));
-const { readWork, dropEntries, WORK_FILE } = require(path.join(LIB, 'workfile.cjs'));
+const { readWork, dropEntries, withLock, WORK_FILE } = require(path.join(LIB, 'workfile.cjs'));
 
 function git(args) {
   return execFileSync('git', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: 512 * 1024 * 1024 }).trim();
@@ -233,12 +233,14 @@ function record(answersPath) {
     const added = validate(parseYaml(text)).errors.filter((e) => !known.has(e));
     if (added.length) fail(`the answers would leave the tree invalid, nothing written:\n${added.join('\n')}`);
     // Before the tree: it throws, with nothing written, on a work file it cannot trim.
-    const work = settled.length ? fs.readFileSync(WORK_FILE, 'utf8') : null;
-    const dropped = settled.length ? dropEntries(WORK_FILE, 'awaiting_check', (w) => settled.includes(String(w.node))) : 0;
-    try { if (text !== before) fs.writeFileSync(tree, text); } catch (e) {
-      if (work !== null) fs.writeFileSync(WORK_FILE, work);
-      throw e;
-    }
+    const writeTree = () => { if (text !== before) fs.writeFileSync(tree, text); };
+    // Under the lock until the tree is written: putting the old text back must not undo another program's write.
+    const dropped = !settled.length ? (writeTree(), 0) : withLock(WORK_FILE, () => {
+      const work = fs.readFileSync(WORK_FILE, 'utf8');
+      const n = dropEntries(WORK_FILE, 'awaiting_check', (w) => settled.includes(String(w.node)));
+      try { writeTree(); } catch (e) { fs.writeFileSync(WORK_FILE, work); throw e; }
+      return n;
+    });
     process.stdout.write(JSON.stringify({ recorded: answers.length, confirmed, ...(settled.length ? { settled: dropped } : {}), tree }) + '\n');
   } catch (e) {
     fail(`${tree}: ${e.message}`);

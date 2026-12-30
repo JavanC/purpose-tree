@@ -180,17 +180,18 @@ test('panel: a card hangs on its task, even when its question names another task
   assert.strictEqual(V.answerCommand(cards[0]), 'decide.cjs answer --id D-1 --choice A|B');
 });
 
-test('panel: a card reads as one line per option, then Other… and Details (asked, purpose path, how to record the answer)', async () => {
+test('panel: a card reads as one line per option, then Other… and Details (asked, purpose path)', async () => {
   for (const l of LANGS) {
     const { L, V, W, cards } = await cabin(l);
     const c = cards[0];
-    assert.deepStrictEqual(c.details, [`${W.asked('2026-12-18')}  ${W.purposePath('root › find_stay › prices_right')}`, W.recordAnswer('decide.cjs answer --id D-1 --choice A|B')], l);
+    assert.deepStrictEqual(c.details, [`${W.asked('2026-12-18')}  ${W.purposePath('root › find_stay › prices_right')}`], l);
     const b = c.buttons;
     assert.strictEqual(b.length, 2);
     assert.ok(b.every((x) => !x.star), 'the view json has no recommendation: no starred button');
     assert.strictEqual(L.buttonText(b[0]), `${b[0].label}${W.sep}${b[0].desc}`);
-    assert.strictEqual(V.answerHint(c, b[1].label), W.recordAnswer('decide.cjs answer --id D-1 --choice B'), 'the panel writes nothing: it shows the command');
-    assert.strictEqual(V.answerHint(c, '', 'later'), W.recordAnswer('decide.cjs answer --id D-1 --text "later"'));
+    assert.strictEqual(V.answerHint(c, b[1].label), W.recordAnswer('decide.cjs answer --id D-1 --choice B'), 'a project the panel knows no folder of: the command is shown');
+    assert.strictEqual(V.answerHint(c, '', 'later'), W.recordAnswer("decide.cjs answer --id D-1 --text 'later'"));
+    assert.strictEqual(V.answerHint(c, '', "it's $(x)"), W.recordAnswer("decide.cjs answer --id D-1 --text 'it'\\''s $(x)'"), 'pasted into a shell, nothing in it runs');
   }
   (await mod('words.js')).setLang('en');
 });

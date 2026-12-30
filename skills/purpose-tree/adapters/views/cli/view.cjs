@@ -6,8 +6,8 @@
 //   --tasks   a task snapshot: {"updated": ISO time, "tasks": [{id, title?, node?, state, due?, url?}]}
 //             with state active|waiting|idle|done.
 //   --checks  saved output of `purpose-review/scripts/review.cjs --run-checks` (view never runs a check).
-// Tasks bound in purpose-tree.work.yaml show without --tasks; an open card in purpose-tree.decisions.yaml
-// marks its task waiting. Idle tasks with no due date are hidden unless --all.
+// Tasks bound in purpose-tree.work.yaml show without --tasks; an open decision card there, or in another working
+// folder of the repo, marks its task waiting. Idle tasks with no due date are hidden unless --all.
 // Exit 0 = shown, 1 = bad input, 2 = no tree (prints nothing), 4 = tree unparseable.
 const fs = require('fs');
 const path = require('path');
@@ -16,6 +16,7 @@ const { parseYaml } = require(path.join(lib, 'validate.cjs'));
 const { collectNodes, findTree } = require(path.join(lib, 'tree.cjs'));
 const { locate } = require(path.join(lib, 'locate.cjs'));
 const { readWork } = require(path.join(lib, 'workfile.cjs'));
+const decisions = require(path.join(lib, 'decisions.cjs'));
 const { SCHEMA_VERSION, checkVersion, fromSnapshot } = require(path.join(lib, 'contract.cjs'));
 
 const CHECK_RESULTS = ['ok', 'failing', 'false_green', 'no_check', 'negative_error'];
@@ -86,20 +87,17 @@ function healthOf(node, checks, now) {
 }
 
 // ---- the view --------------------------------------------------------------------------------
-// Unanswered cards in purpose-tree.decisions.yaml (purpose-decide writes it). waitingOn: the tasks they hold up,
-// any card with a task; open: the cards a view can draw (those with an id).
-function readOpenDecisions(root) {
-  const f = path.join(root, 'purpose-tree.decisions.yaml');
-  if (!fs.existsSync(f)) return { open: [], waitingOn: new Set() };
-  const list = (parseYaml(fs.readFileSync(f, 'utf8')) || {}).decisions;
+// The decision cards of the repo (purpose-decide writes them). waitingOn: the tasks that open cards hold up, any card
+// with a task; open: the cards a view can draw (those with an id); toTake: answered, and no agent has the answer yet.
+function readDecisions(root) {
+  const { cards, warnings } = decisions.load(root);
   const one = (s) => String(s == null ? '' : s).replace(/\s+/g, ' ').trim();
-  const unanswered = (Array.isArray(list) ? list : []).filter((d) => d && d.answer === undefined);
-  const waitingOn = new Set(unanswered.filter((d) => d.task != null).map((d) => String(d.task)));
-  return { waitingOn, open: unanswered.filter((d) => d.id != null).map((d) => ({
-    id: String(d.id), node: d.node == null ? null : String(d.node), task: d.task == null ? null : String(d.task),
-    asked: d.asked == null ? null : String(d.asked), question: one(d.question),
-    options: (Array.isArray(d.options) ? d.options : []).filter((o) => o && o.label != null).map((o) => ({ label: one(o.label), cost: one(o.cost) })),
-  })) };
+  const text = (s) => (s == null ? null : String(s));
+  const shape = ({ id, rev, card: d }) => ({ id, rev, node: text(d.node), task: text(d.task), asked: text(d.asked), question: one(d.question),
+    options: decisions.optionsOf(d).map((o) => ({ label: one(o.label), cost: one(o.cost) })) });
+  const open = cards.filter((c) => c.card.answer === undefined);
+  return { warnings, waitingOn: new Set(open.filter((c) => c.card.task != null).map((c) => String(c.card.task))), open: open.filter((c) => c.id !== null).map(shape),
+    toTake: cards.filter(decisions.isWaiting).map((c) => ({ ...shape(c), answer: one(c.card.answer), choice: text(c.card.choice) })) };
 }
 
 function buildView({ root, treeFile, tasksFile = null, checksFile = null, now = new Date(), all = false, node: onlyNode = null, depth = null,
@@ -114,7 +112,7 @@ function buildView({ root, treeFile, tasksFile = null, checksFile = null, now = 
   const { source: tasksSource, tasks: sourced } = readTaskSource(tasksFile, now, tasksMaxAgeMin);
   const checks = readChecks(checksFile, now, checksMaxAgeDays);
   const work = readWork(path.join(root, 'purpose-tree.work.yaml')) || { intake: [], done: [], awaiting_check: [] };
-  const { open: decisions, waitingOn } = readOpenDecisions(root);
+  const cards = readDecisions(root), { waitingOn } = cards;
 
   // The work record binds a task to its node (purpose-work owns the binding); the source adds state, title, due, link.
   const boundTo = new Map();
@@ -162,14 +160,16 @@ function buildView({ root, treeFile, tasksFile = null, checksFile = null, now = 
   const isDraft = (t) => Boolean(t.node) && t.node.startsWith('draft:');
   const inTree = (t) => t.node && !isDraft(t) && byId.has(t.node);
   const apart = (keep) => (onlyNode ? [] : shown.filter(keep).map((t) => ({ ...strip(t), node: t.node })));
+  const under = (list) => (onlyNode ? list.filter((d) => out.some((n) => n.id === d.node)) : list);
   return {
     schema_version: SCHEMA_VERSION,
-    sources: { tasks: tasksSource, checks: checks.source },
+    sources: { tasks: tasksSource, checks: checks.source, ...(cards.warnings.length ? { decisions: { warnings: cards.warnings } } : {}) },
     nodes: out,
     unbound: apart((t) => !inTree(t) && !isDraft(t)),
     draft_bound: apart(isDraft),
     hidden: open.length - shown.length,
-    decisions: onlyNode ? decisions.filter((d) => out.some((n) => n.id === d.node)) : decisions,
+    decisions: under(cards.open),
+    to_take: under(cards.toTake),
   };
 }
 
@@ -186,7 +186,7 @@ function sourceLine(name, s) {
 // form is for people; a second plain mode would double what the tests must hold.
 function render(v) {
   const lines = [`${sourceLine('tasks', v.sources.tasks)} · ${sourceLine('checks', v.sources.checks)}`, ...(v.sources.tasks.warnings || []).map((w) => `warning: ${w}`),
-    ...(v.sources.checks.warnings || []).map((w) => `warning: checks: ${w}`)];
+    ...(v.sources.checks.warnings || []).map((w) => `warning: checks: ${w}`), ...(v.sources.decisions ? v.sources.decisions.warnings : []).map((w) => `warning: ${w}`)];
   const shown = new Set(v.nodes.map((n) => n.id));
   const kids = new Map();
   for (const n of v.nodes) if (shown.has(n.parent)) kids.set(n.parent, [...(kids.get(n.parent) || []), n.id]);
@@ -208,6 +208,7 @@ function render(v) {
   }
   if (v.draft_bound.length) lines.push(`bound to a draft purpose: ${v.draft_bound.map((t) => `${t.id} (${t.node})`).join(', ')}`);
   if (v.unbound.length) lines.push(`not in the tree: ${v.unbound.map((t) => `${t.id} (${t.node || 'no purpose'})`).join(', ')}`);
+  if (v.to_take.length) lines.push(`answered, no agent has taken it yet: ${v.to_take.map((d) => `${d.id} (${d.answer})`).join(', ')}`);
   if (v.hidden) lines.push(`${v.hidden} unscheduled hidden (--all)`);
   return lines.join('\n') + '\n';
 }

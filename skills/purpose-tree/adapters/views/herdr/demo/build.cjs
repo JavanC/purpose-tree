@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 'use strict';
 // build.cjs — the demo data for the herdr panel: eight made-up projects, written as the real thing
-// (a purpose-tree.yaml, a task snapshot, check results, a decisions file) and run through view.cjs --json.
+// (a purpose-tree.yaml, a task snapshot, check results, decision cards) and run through view.cjs --json.
 // One project (cabin) has a full tree; the rest are a root purpose with a few tasks.
 // Red means a task waits on a person, so the whole demo keeps two (CB-14, IS-9), each with its card — the
 // panel turns a project name red only for a card on one of its tasks: a demo full of red hides what the color is for. The small projects carry the rest of the states.
@@ -163,7 +163,7 @@ function viewOf({ tree, tasks, checks, decisions }) {
     fs.writeFileSync(path.join(dir, 'purpose-tree.yaml'), tree);
     fs.writeFileSync(path.join(dir, 'tasks.json'), JSON.stringify(tasks));
     if (checks) fs.writeFileSync(path.join(dir, 'checks.json'), JSON.stringify(checks));
-    if (decisions) fs.writeFileSync(path.join(dir, 'purpose-tree.decisions.yaml'), decisions);
+    if (decisions) fs.writeFileSync(path.join(dir, 'purpose-tree.work.yaml'), decisions);
     const v = buildView({ root: dir, treeFile: path.join(dir, 'purpose-tree.yaml'), tasksFile: path.join(dir, 'tasks.json'),
       checksFile: checks ? path.join(dir, 'checks.json') : null, now: NOW, all: true });
     return JSON.stringify(v, null, 2) + '\n';

@@ -12,8 +12,8 @@ const { parseYaml } = require(path.join(lib, 'validate.cjs'));
 const { collectNodes } = require(path.join(lib, 'tree.cjs'));
 const { locate } = require(path.join(lib, 'locate.cjs'));
 const { readPending } = require(path.join(lib, 'pending.cjs'));
+const { WORK_FILE, editWork } = require(path.join(lib, 'workfile.cjs'));
 
-const WORK_FILE = 'purpose-tree.work.yaml';
 const TRIGGERS = ['hook', 'schedule', 'script', 'checklist', 'memory'];
 const MAX_CANDIDATES = 3;
 
@@ -80,8 +80,8 @@ function serializeIntake(rec) {
 }
 
 // Append `rec` to the intake section, leaving every other section of the file as it was.
-function appendIntake(file, rec) {
-  const text = fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : '';
+const appendIntake = (file, rec) => editWork(file, (text) => withIntake(text || '', rec));
+function withIntake(text, rec) {
   const doc = text.trim() ? parseYaml(text) : {};
   if (doc.intake !== undefined && !Array.isArray(doc.intake)) throw new BadInput(`${WORK_FILE}: intake must be a list`);
   if (doc.intake && doc.intake.some((r) => r.id === rec.id)) throw new BadInput(`id ${rec.id} already has an intake record`);
@@ -101,7 +101,7 @@ function appendIntake(file, rec) {
   let back;
   try { back = parseYaml(next); } catch (e) { throw new BadInput(`${WORK_FILE}: cannot append to this layout (${e.message}); write intake as a plain block list`); }
   if (!Array.isArray(back.intake) || back.intake.length !== (doc.intake ? doc.intake.length : 0) + 1) throw new BadInput(`${WORK_FILE}: cannot append to this layout; write intake as a plain block list`);
-  fs.writeFileSync(file, next);
+  return next;
 }
 
 function main() {
