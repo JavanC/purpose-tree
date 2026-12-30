@@ -158,11 +158,11 @@ test('panel words: main.js has no Chinese of its own (every word the panel shows
 
 test('panel: cabin drawn as the panel draws it: the whole tree, then near only', async () => {
   const { L, doc, info, hasCard, order } = await cabin('en');
-  const all = L.scopeDoc(doc, { today: '2026-12-19', info, hasCard, includeFar: true });
+  const all = L.scopeDoc(doc, { today: '2026-12-19', info, hasCard, scope: 'all' });
   assert.deepStrictEqual(rowIds(L, all, { tickets: true, empty: true }, order), ['root', 'find_stay', 'search_fast', 'CB-12', 'prices_right', 'CB-15', 'CB-14', 'book_stay', 'pay_once', 'refunds_fast', 'CB-21', 'CB-20',
     'confirm_mail', 'CB-22', 'room_ready', 'cleaning_plan', 'CB-30', 'CB-31', 'keys_work', 'CB-33', 'owners_paid', 'CB-40', 'CB-5']);
   assert.deepStrictEqual(L.dot(all.nodes.get('root')), { busy: true, total: 11 });
-  const near = L.scopeDoc(doc, { today: '2026-12-19', info, hasCard, includeFar: false });
+  const near = L.scopeDoc(doc, { today: '2026-12-19', info, hasCard, scope: 'near' });
   assert.deepStrictEqual(rowIds(L, near, { tickets: true, empty: false }, order), ['root', 'find_stay', 'search_fast', 'CB-12', 'prices_right', 'CB-15', 'CB-14', 'book_stay', 'pay_once', 'CB-20', 'confirm_mail', 'CB-22', 'room_ready', 'cleaning_plan', 'CB-30'],
     'far tasks (CB-21 12/30, CB-31 no date, CB-33 1/8, CB-40, CB-5 12/23) and their empty purposes drop');
   assert.deepStrictEqual(L.dot(near.nodes.get('root')), { busy: true, total: 6 });
@@ -422,7 +422,7 @@ test('herdr READMEs: a short table says what the panel shows, before the install
     assert.ok(rows.length <= 12, `${file}: the table stays short (${rows.length} rows)`);
     for (const l of rows) assert.strictEqual(l.split('|').length, 4, `two columns: ${l}`);
     for (const k of KEYS[file]) assert.ok(rows.some((l) => l.startsWith(`| ${k} |`)), `${file} has a row for ${k}`);
-    for (const x of [...Object.values(w.tabs), ...Object.values(w.views).flatMap((v) => [v.off, v.on])]) assert.ok(rows.some((l) => l.split('|')[1].includes(`**${x}**`)), `${file} has ${x} in the table`);
+    for (const x of [...Object.values(w.tabs), ...Object.values(w.views).flatMap((v) => Object.values(v))]) assert.ok(rows.some((l) => l.split('|')[1].includes(`**${x}**`)), `${file} has ${x} in the table`);
     assert.match(s, /references\/herdr-panel\.md/);
   }
 });

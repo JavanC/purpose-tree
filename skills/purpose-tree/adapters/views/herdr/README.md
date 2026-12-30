@@ -11,7 +11,7 @@ a person, next to the agents doing the work.
 |---|---|
 | Tabs **Work**, **Personal** | Two groups of projects. The number is how many open tasks are listed. |
 | Button **Fold** / **Open** | Tasks are folded away / listed under each purpose. |
-| Button **Near** / **All** | Only tasks that are due soon, started or waiting for you / every task. |
+| Button **Today** / **Near** / **All** | Due today at the latest, started or waiting for you / the same, and due soon / every task. |
 | Button **Lean** / **Full** | Only purposes with tasks / the whole tree. |
 | Number in a dot | Open tasks listed there. The dot's color only tells projects apart. |
 | Turning ring | It is being worked on now. |
@@ -22,7 +22,7 @@ a person, next to the agents doing the work.
 | Dashed circle | A purpose that is planned, not started. |
 | Decision card | A question for you, with what each option costs. |
 
-- **The word on a button is how it is now.** Press it to switch.
+- **The word on a button is how it is now.** Press it for the next one.
 - Click a red tab or project to go to the card that waits. Click a task to open its card, or its date to open its link.
 - Pressing an option records your answer and tells the agents working in that repo. A line at the bottom stays until one of
   them takes it; click the line to tell them again.

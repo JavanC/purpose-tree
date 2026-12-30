@@ -10,7 +10,7 @@ The picture shows made-up projects. The trees come from the [Purpose Tree](https
 
 One tab of the side panel, next to Files and Changes, made for a width of about 350px. The background is the theme's `chrome`, corners 10px. Top to bottom:
 
-- **Bar**, 40px. Left: two tabs, Work and Personal, 26px high, 12.5px text, each followed by its number of open tasks in 11px `dim`. The open tab has the `selected` background. Right: three switches, 24px high, 11.5px `dim` text on `hover`; each shows its present state: Fold or Open, Near or All, Lean or Full.
+- **Bar**, 40px. Left: two tabs, Work and Personal, 26px high, 12.5px text, each followed by its number of open tasks in 11px `dim`. The open tab has the `selected` background. Right: three switches, 24px high, 11.5px `dim` text on `hover`; each shows its present state: Fold or Open; Today, Near or All; Lean or Full.
 - **Projects**, scrolling. One row each, 28px, name in 13.5px semibold. At most one is open, and its tree goes down from its row.
   - **Purpose**: a 24px row with its id in 12.5px. The selected one and those above it also show their sentence, 12px `muted`.
   - **Dot**, in a 22px column: a 16px disc in the project's color with the number of open tasks below it, white 9.5px semibold. A purpose with no tasks has a 6px `dim` dot and a `muted` name. A planned one has a dashed `muted` ring, a paused one a `#6b7280` disc; both carry a small tag. So does one whose manual check was never run, is overdue or names no reminder.
@@ -37,7 +37,7 @@ A project's color is the one its space has in the Spaces sidebar. One with no sp
 - **Click an answer**: it is recorded in the project's repo, the agents there are told, and the card goes away. When that fails the card stays, with the reason in `blocked`. Other… opens a text field; Enter does the same with your words. For a project `/pt-plant` did not connect, a line at the bottom shows the command that records the answer, and nothing is changed.
 - **Answered, not taken yet**: one line per card at the bottom, 11px `muted`, four at most, until an agent takes the answer. A click tells the agents again.
 - **Drag a project's row** (more than 4px) to reorder the tab: it turns half transparent and a 2px `accent` line shows where it goes.
-- **Switches**, kept per project: Fold or Open the tasks of every purpose; Near shows what is overdue, due within two working days, active or waiting, All the rest too; Lean leaves out purposes with no tasks.
+- **Switches**, one setting for both tabs and all projects, kept per Herdr space with the purposes folded there: Fold or Open the tasks of every purpose; one button goes Today, Near, All, and starts at Near: Near shows what is overdue, due within two working days, active, waiting or finished today, Today the same with due dates only up to today, All every task; Lean leaves out purposes with no tasks.
 - The panel redraws when a data file changes. A file that breaks keeps its last good tree, with a line that says so.
 - Keys: none of its own. The command palette has **Purpose tree**, which brings the panel to the front.
 
@@ -74,5 +74,5 @@ A project's color is the one its space has in the Spaces sidebar. One with no sp
 - With no data folder, the panel shows the three lines of the empty state, with the install command and `/pt-plant`. When a first file is written there, its project appears within 10 seconds, with no restart.
 - With the demo data (`install.cjs --demo en`), Work shows Cabin in red, and one click on its name selects `CB-14` and shows its card with two answers.
 - With the demo data, a click on an answer shows a command and changes no file. In a project `/pt-plant` connected, it writes the answer to `purpose-tree.work.yaml`, and the card becomes a line at the bottom.
-- Fold, Near and Lean each change the open project only, and are the same after a restart.
+- Fold, Near and Lean say the same in the other tab and in every project, and the trees match them. Another space keeps its own. All are the same after a restart.
 - With one data file cut in half, that project says so and the others still draw.

@@ -131,7 +131,7 @@ test('view json: a task may say it is done (struck through, not counted) and whe
   const text = JSON.stringify({ sources: {}, nodes: [{ id: 'a', parent: null, tasks }] });
   const items = new Map(todayFromViews({ shop: text }).items.map((i) => [i.id, i]));
   assert.deepStrictEqual([...items.values()].map((i) => [i.id, i.working, i.done]), [['S-1', true, false], ['S-2', false, false], ['S-3', true, false], ['S-4', false, true]]);
-  const s = scopeDoc(d, { today: '2026-12-22', info: (id) => items.get(id) ?? null, hasCard: () => false, includeFar: false });
+  const s = scopeDoc(d, { today: '2026-12-22', info: (id) => items.get(id) ?? null, hasCard: () => false, scope: 'near' });
   assert.deepStrictEqual(s.nodes.get('a').tickets.map((x) => [x.id, x.done]), [['S-1', false], ['S-2', false], ['S-3', false], ['S-4', true]], 'all four are near');
   assert.strictEqual(dot(s.nodes.get('root')).total, 3);
 });
@@ -179,7 +179,7 @@ test('panel, red: an overdue task has a red date and nothing else red; its name,
     ['overdue in the list to sort out', null, [], ['1']], // how many are left to sort: red whatever their dates
   ]) {
     const p = await panel({ shop: await doc('shop', task ? { a: [task] } : {}, task ? {} : { unbound: [late] }) }, cards);
-    Object.assign(p, { open: 'shop', cur: 'shop', tkOpen: { shop: new Set(['a']) }, reviewOpen: true });
+    Object.assign(p, { open: 'shop', cur: 'shop', views: { '': { tickets: true, scope: 'near', empty: false, folds: {} } }, reviewOpen: true });
     const got = reds(p), tab = got.filter((x) => /^pt-tab|^(Work|Personal)$/.test(x));
     assert.deepStrictEqual(got.filter((x) => !tab.includes(x)).sort(), [...want].sort(), name);
     assert.strictEqual(tab.length > 0, cards.length > 0, `${name}: the tab`);

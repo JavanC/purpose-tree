@@ -55,7 +55,7 @@ test('every state: the review, the terminal and the panel say the same', async (
   const text = render(view);
   const { docFromView } = await import(path.join(PANEL, 'view-data.js'));
   const p = await panel({ shop: docFromView(JSON.stringify(view), 'shop').doc }, []);
-  Object.assign(p, { open: 'shop', cur: 'shop', views: { shop: { tickets: false, far: true, empty: true } } }); // Full: purposes without tasks are listed too
+  Object.assign(p, { open: 'shop', cur: 'shop', views: { '': { tickets: false, scope: 'all', empty: true, folds: {} } } }); // Full: purposes without tasks are listed too
 
   for (const [id, [, by, status, tags]] of Object.entries(STATES)) {
     assert.strictEqual(review.get(id).status, status, `${id}: review`);

@@ -12,7 +12,7 @@ an English and a Chinese version, listed below. If you cannot tell which one the
 |---|---|---|
 | **Work**, **Personal** | **工作**, **個人** | The two tabs. `projects.json` can rename them. |
 | **Fold** / **Open** | **折疊** / **展開** | First button: are tasks listed. |
-| **Near** / **All** | **近期** / **全期** | Second button: which tasks are listed. |
+| **Today** / **Near** / **All** | **今日** / **近期** / **全期** | Second button: which tasks are listed. |
 | **Lean** / **Full** | **分枝** / **全樹** | Third button: which purposes are listed. |
 | **Paused**, **Planned** | **暫停**, **計畫** | Tag after a purpose. |
 | **Never run**, **Check overdue**, **No reminder** | **從沒跑過**, **檢查逾期**, **沒寫誰提醒** | Tag after a purpose or a project's name ([below](#what-do-the-tags-about-a-check-mean)). |
@@ -56,11 +56,11 @@ an English and a Chinese version, listed below. If you cannot tell which one the
 
 | On the panel | Meaning |
 |---|---|
-| Number in a project's or purpose's dot | Open tasks listed there and below. With **Near** on, later tasks are not counted. |
-| Grey number after a tab's name | Open tasks listed in all projects of the tab. No number means 0. It changes with **Near / All**. |
+| Number in a project's or purpose's dot | Open tasks listed there and below. With **Near** or **Today** on, the tasks it hides are not counted. |
+| Grey number after a tab's name | Open tasks listed in all projects of the tab. No number means 0. It changes with **Today / Near / All**. |
 | Turning ring around a dot | Someone is working on a task there or below. |
 | Ring in place of a task's dot | Someone is working on this task. A red ring: it waits for an answer too. |
-| Small dot in the project's color, no number | A project with no open task listed. With **Near** on, there may still be later ones. |
+| Small dot in the project's color, no number | A project with no open task listed. With **Near** or **Today** on, there may still be later ones. |
 | Small grey dot | On a purpose: no open task is listed here or below. On a project: its file cannot be read, or its top purpose is paused. |
 | Grey dot with a number | A **Paused** purpose that still has open tasks. Its ring is grey too. |
 | Dashed circle | A **Planned** purpose: not started. A number in it counts its open tasks. |
@@ -69,19 +69,20 @@ A task counts as worked on when its state is `active`, unless the data says othe
 
 ## What do the three buttons do? Where did my tasks go?
 
-**The word on a button is how it is now**; pressing it switches to the other word. The buttons change the open project
-only, and each project remembers its own. They start as **Fold**, **Near**, **Lean**. They are not there when no project is open or its data cannot be read.
+**The word on a button is how it is now**; pressing it switches to the next word (the second button goes **Today**, **Near**, **All**, and back). The buttons change every project
+in both tabs, and each Herdr space remembers its own, with the purposes you folded there. They start as **Fold**, **Near**, **Lean**. They are not there when no project is open or its data cannot be read.
 
 | It says | What the panel shows now |
 |---|---|
 | **Fold** | Purposes without their tasks. Only the purpose that is selected, or whose task is selected, lists them. |
 | **Open** | Tasks under every purpose that has some. |
 | **Near** | Only tasks that are overdue, due today or within the next two working days, started, waiting for an answer, or finished today. Others, also those with no date, are hidden and not counted. |
+| **Today** | As **Near**, but of the dated tasks only those that are overdue or due today. |
 | **All** | Every task. |
 | **Lean** | Only purposes with open tasks listed, and the ones above them. |
 | **Full** | The whole tree, with purposes that have no tasks. |
 
-A missing task is most often hidden by **Near** (press it, it becomes **All**) or by **Fold** (it becomes **Open**).
+A missing task is most often hidden by **Near** or **Today** (press until it says **All**) or by **Fold** (it becomes **Open**).
 With **Lean** on, the first click on the dot of a purpose lists the hidden ones under it; the next one folds. For the first level, press it: **Full**.
 
 ## What do the colors of task names and dates mean?

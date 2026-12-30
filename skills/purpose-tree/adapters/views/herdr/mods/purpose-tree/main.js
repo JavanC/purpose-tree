@@ -1,6 +1,6 @@
 // 目的樹面板（右側 panel 的一頁）：讀資料夾裡每個專案的 view.cjs --json（<專案>.json），畫成縮排樹。資料層在 view-data.js。
-// 每個專案是一個 root，一次只展開一個。右上三個開關（每個專案各自記），文字顯示現在狀態：「折疊／展開」展開＝有票的目的自動列出票、折疊＝只列目的；之後每個節點仍可各自點開收合。
-// 「近期／全期」：近期＝只列近期票（逾期、N+2 個工作日內到期、進行中、待決策、今天完成），數字只算列出的票；「分枝／全樹」：分枝＝沒票的目的不列。
+// 每個專案是一個 root，一次只展開一個。右上三個開關（每個 space 各自記，兩個分頁、所有專案共用），文字顯示現在狀態：「折疊／展開」展開＝有票的目的自動列出票、折疊＝只列目的；之後每個節點仍可各自點開收合。
+// 「今日→近期→全期」輪流：近期＝只列近期票（逾期、N+2 個工作日內到期、進行中、待決策、今天完成），今日＝同一套但到期日只算到今天，數字只算列出的票；「分枝／全樹」：分枝＝沒票的目的不列。
 // 圓點：實心底＋白字是子樹票數；外圈在轉＝有進行中；沒票的整列灰；planned 虛線圈。點圓點收合。
 // 點目的或票＝選擇它（同時一個）：根到它的路徑線變前景色、路徑上每個目的的說明展開、被選的那列加底色；點空白處取消。
 // 票尾的連結圖示才開 Linear（審查清單的票仍整列可點）。卡在某人決定的票標色。
@@ -13,7 +13,7 @@ import { theme, home, appHome, readTextFile, watchFolder, exec, props, spaces, s
 import { CARDS_KEY, REQUESTS_KEY, ACK_MS, pluginCards, pluginNotices, pluginErrors, addRequest, settlePending, maxSeen } from "./plugins.js";
 import { docFromView, todayFromViews, cardsFromView, takingFromView, takingKey, answerHint, answerRun, answerResult, tellRun, tellResult, refreshRun, refreshResult, recordFile, recordOf, MAX_TAKING, RUN_MS, VIEW_SRC } from "./view-data.js";
 import { W, setLang } from "./words.js";
-import { dot, ticketDot, visibleRows, ticketLabel, groupCards, flaggedNodes, scopeDoc, parseViews, viewFor, migrateViews, viewLabel, viewState, ticketBucket, toggleNode, reviewList, parseNames, looseCards, projectFlagged, firstTabCard, projectsFrom, pickProject, projectLabel, parseCollapsed, spaceColor, projectDotColor, projectNameTone, nodeTone, cardTitle, dedupeTicket, orderTickets, ticketSpinTone, TICKET_MARK, selectNode, selectTicket, pathMarks, shortDate, ticketTail, FLOW, flowFrames, cellFrames, cellsFor, ROW, LINE, CORNER_H, SEG_START, decideCard, switchStyle, tabTicketCount, statusColors, cardsVisible, parseOrder, applyOrder, reorder, dropLine, tabFlagged, decideTicket, projectCards, nextStop, autoPick,firstPickTicket, pickInNode, clickPurpose, revealPath, buttonText, wrapUnits, OTHER, shortIds, dragNext, dropOn, parseSpaceMap, parseKept, detailsOpen, parseColorMap, projectFills } from "./logic.js";
+import { dot, ticketDot, visibleRows, ticketLabel, groupCards, flaggedNodes, scopeDoc, parseSpaceViews, spaceView, oldView, pressView, withFold, treeState, viewLabel, ticketBucket, toggleNode, reviewList, parseNames, looseCards, projectFlagged, firstTabCard, projectsFrom, pickProject, projectLabel, spaceColor, projectDotColor, projectNameTone, nodeTone, cardTitle, dedupeTicket, orderTickets, ticketSpinTone, TICKET_MARK, selectNode, selectTicket, pathMarks, shortDate, ticketTail, FLOW, flowFrames, cellFrames, cellsFor, ROW, LINE, CORNER_H, SEG_START, decideCard, switchStyle, tabTicketCount,statusColors, cardsVisible, parseOrder, applyOrder, reorder, dropLine, tabFlagged, decideTicket, projectCards, nextStop, autoPick,firstPickTicket, pickInNode, clickPurpose, revealPath, buttonText, wrapUnits, OTHER, shortIds, dragNext, dropOn, parseSpaceMap, parseKept, detailsOpen, parseColorMap, projectFills } from "./logic.js";
 import { ymd, bucket, tabFor, parseTabs, projectInTab, isPersonalSource, parseTabMap, parsePanel } from "./today.js";
 
 const DIR = "purpose-tree"; // 在 herdr 的 app 資料夾底下
@@ -65,12 +65,10 @@ export default class PurposeTree extends View {
     this.input = InputState.new({ placeholder: W.otherPlaceholder });
     this.input.on("submit", (_e, cx) => this.submitAsk(cx));
     cx.spawn(async (cx) => { for (;;) { await new Promise((res) => cx.timer.after(60000, () => res())); cx.notify(); } }); // 跨午夜重判逾期
-    // 舊版只存 collapsed（沒有 hideEmpty）：它代表舊的「最小」，沿用會看到沒票的灰點，整份丟掉改套新的「最小」
-    this.collapsed = get("hideEmpty") == null ? {} : parseCollapsed(get("collapsed")); // 專案 → 收起的節點；沒記錄的專案第一次打開時套精簡
-    this.hideEmpty = parseCollapsed(get("hideEmpty")); // 專案 → 只列有票子節點的節點
-    this.tkOpen = parseCollapsed(get("tkOpen")); // 專案 → 不用選中也列出票的目的（「展開」開關）
     this.colorKept = parseKept(get("colors")); // 沒有同名 space 的專案分到的顏色（fallbackColors），存著讓同名永遠同色
-    this.views = migrateViews(parseViews(get("views"), this.tkOpen), this.collapsed, this.hideEmpty, this.tkOpen); // 專案 → { tickets, far, empty } 三個開關；舊記錄啟動時遷移一次
+    this.views = parseSpaceViews(get("spaceViews")); // space → 三個開關與手動收合
+    // 升級後第一次開：還沒有 spaceViews，舊記錄等 load() 知道打開的是哪個專案再遷移
+    this.old = get("spaceViews") == null ? { views: get("views"), collapsed: get("collapsed"), hideEmpty: get("hideEmpty"), tkOpen: get("tkOpen") } : null;
     cx.spawn(async (cx) => {
       for (;;) {
         await this.load();
@@ -133,55 +131,58 @@ export default class PurposeTree extends View {
     this.names = parseNames(cfg);
     this.panel = parsePanel(cfg);
     this.loading = false;
+    const last = this.open;
     if (this.open && !projects.includes(this.open)) this.open = pickProject(projects, "");
     if (this.open === "" && !this.closedByUser) this.open = pickProject(projects, "");
+    if (this.old) { this.start = oldView(this.old, last || this.open); this.old = null; }
   }
 
   save() {
     try {
       localStorage.setItem("project", this.open);
-      localStorage.setItem("collapsed", JSON.stringify(this.collapsed));
-      localStorage.setItem("hideEmpty", JSON.stringify(this.hideEmpty));
-      localStorage.setItem("tkOpen", JSON.stringify(this.tkOpen));
-      localStorage.setItem("views", JSON.stringify(this.views));
+      if (!this.start) localStorage.setItem("spaceViews", JSON.stringify(this.views)); // 還沒遷移就寫，下次會以為遷移過了
       localStorage.setItem("tabs", JSON.stringify(this.tabs));
       localStorage.setItem("order", JSON.stringify(this.order));
     } catch {}
   }
 
-  view(p) {
-    const legacy = this.collapsed[p] ? { collapsed: this.collapsed[p], hideEmpty: this.hideEmpty[p] ?? [] } : null;
-    const v = viewFor(this.views, p, legacy);
-    return props()?.far ? { ...v, far: true } : v; // props.far：截圖用，看全期的票
+  // 舊記錄當起點，只給此刻已有的 space；之後新開的 space 用預設
+  seed(ids) {
+    if (!this.start) return;
+    for (const id of ids) this.views[id] ??= this.start;
+    this.start = null;
+    this.save();
   }
 
-  // 畫面用的 doc：依「近期／全期」開關過濾票，數字由留下的票重算（圓點、子樹加總都跟畫面一致）
+  // 目前 space 的記錄（三個開關＋手動收合）
+  record() { return this.start ?? spaceView(this.views, this.sid); }
+  setRecord(rec) { if (this.start) this.start = rec; else this.views[this.sid] = rec; } // 還沒有 space：先改起點，等第一個 space 出現
+
+  // 畫面用的記錄；props.far：截圖用，看全期的票（不存）
+  view() { return props()?.far ? { ...this.record(), scope: "all" } : this.record(); }
+
+  // 畫面用的 doc：依範圍按鈕過濾票，數字由留下的票重算（圓點、子樹加總都跟畫面一致）
   viewDoc(p) {
     const doc = this.docs[p]?.doc;
     if (!doc) return null;
     const hasCard = (tk) => Boolean(this.group?.byTicket.has(`${p}|${tk.id}`));
-    return scopeDoc(doc, { today: ymd(new Date()), info: (id) => this.todayById?.get(id) ?? null, hasCard, includeFar: this.view(p).far });
+    return scopeDoc(doc, { today: ymd(new Date()), info: (id) => this.todayById?.get(id) ?? null, hasCard, scope: this.view().scope });
   }
 
-  // 沒記錄的專案每次照當下的票況算精簡狀態（不寫回，票況變了跟著變）；使用者一動就存下來
-  stateOf(p) {
-    if (this.collapsed[p]) return { collapsed: new Set(this.collapsed[p]), hideEmpty: new Set(this.hideEmpty[p] ?? []) };
-    const doc = this.viewDoc(p);
-    return doc ? viewState(doc, { ...this.view(p), tickets: false }) : { collapsed: new Set(), hideEmpty: new Set() };
-  }
-
-  setState(st) {
-    this.views[this.cur] ??= this.view(this.cur); // 第一次手動收合就把開關狀態定下來，之後 hideEmpty 被點空也不會讓「全樹」自己變開
-    this.collapsed[this.cur] = [...st.collapsed];
-    this.hideEmpty[this.cur] = [...st.hideEmpty];
-    this.save();
-  }
-
+  // 點圓點：收起、打開，或（分枝時）列出底下沒票的目的
   toggleNode(id, cx) {
-    const doc = this.viewDoc(this.cur);
+    const p = this.cur, doc = this.viewDoc(p);
     if (!doc) return;
-    this.setState(toggleNode(doc, this.stateOf(this.cur), id));
+    const was = treeState(doc, this.view(), p), st = toggleNode(doc, was, id), shown = this.record().folds[p]?.shown ?? [];
+    this.setRecord(withFold(this.record(), p, { collapsed: [...st.collapsed], shown: st.hideEmpty.size < was.hideEmpty.size ? [...shown, id] : shown }));
+    this.save();
     cx.notify();
+  }
+
+  // 要選的票在收起的分枝裡：打開它的祖先
+  revealNode(p, nodeId) {
+    const doc = this.docs[p]?.doc, shut = this.record().folds[p]?.collapsed;
+    if (doc && shut?.length) this.setRecord(withFold(this.record(), p, { collapsed: revealPath(shut, doc, nodeId) }));
   }
 
   // 一次只展開一個專案：點另一個就收起前一個；點已展開的那個就收起
@@ -226,8 +227,7 @@ export default class PurposeTree extends View {
     const p = hit.project;
     this.open = p; this.closedByUser = false;
     this.sel = { node: hit.node, ticket: hit.ticket }; this.selProj = p; this.looseSel = null;
-    const c = this.docs[p]?.doc && revealPath(this.collapsed[p], this.docs[p].doc, hit.node);
-    if (c) this.collapsed[p] = c;
+    this.revealNode(p, hit.node);
   }
 
   // 點分頁：切過去，再選那一頁由上到下第一張等人的卡；沒有就只切頁，不動選取
@@ -255,29 +255,9 @@ export default class PurposeTree extends View {
     this.group = groupCards(cards, docsOf(this.projects), this.short, this.names, (id) => done.has(id));
   }
 
-  // 三個開關（每個專案各自記）。先把舊收合狀態遷移成新記錄（view），再翻一個。
-  // 「展開」：整份收合清單照新狀態改寫（開＝有票的目的列出票、關＝只列目的），之後各節點仍可各自開關。
-  // 「全樹」：hideEmpty 整組換成全部／空，收合不動。「全期」：展開開著時，票的展開清單跟著新範圍重算。
+  // 按右上三個開關之一：這個 space 的所有專案一起換
   setView(key, cx) {
-    const p = this.cur;
-    if (!this.docs[p]?.doc) return;
-    const v = { ...this.view(p) };
-    v[key] = !v[key];
-    if (props()?.far) v.far = Boolean(this.views[p]?.far) !== (key === "far"); // props.far 只影響畫面，不把強制的 far:true 存進記錄
-    this.views[p] = v;
-    const doc = this.viewDoc(p);
-    if (key === "tickets") {
-      const st = viewState(doc, v);
-      this.tkOpen[p] = [...(st.tkOpen ?? [])];
-      this.collapsed[p] = [...st.collapsed];
-      this.hideEmpty[p] = [...st.hideEmpty];
-    } else {
-      if (key === "empty") {
-        this.collapsed[p] = this.collapsed[p] ?? [];
-        this.hideEmpty[p] = [...viewState(doc, { ...v, tickets: false }).hideEmpty];
-      }
-      if (v.tickets) this.tkOpen[p] = [...viewState(doc, v).tkOpen];
-    }
+    this.setRecord(pressView(this.record(), key));
     this.save();
     cx.notify();
   }
@@ -289,11 +269,10 @@ export default class PurposeTree extends View {
     const info = (tid) => this.todayById?.get(tid) ?? null;
     const pick = doc && pickInNode(doc, id, (tk) => decideTicket(tk, info(tk.id), Boolean(this.group?.byTicket.has(`${p}|${tk.id}`))), (tk) => !(tk.done || info(tk.id)?.done) && info(tk.id)?.working === true, (l) => orderTickets(l, info));
     const next = clickPurpose(this.sel, id, pick);
-    if (!next && this.tkOpen[this.cur]?.includes(id)) this.tkOpen[this.cur] = this.tkOpen[this.cur].filter((x) => x !== id);
+    if (!next && doc && treeState(doc, this.view(), p).tkOpen.has(id)) this.setRecord(withFold(this.record(), p, { shut: [...(this.record().folds[p]?.shut ?? []), id] }));
     this.sel = next; this.selProj = this.cur; this.looseSel = null;
     if (next && pick && next === pick) {
-      const c = revealPath(this.collapsed[p], doc, pick.node);
-      if (c) this.collapsed[p] = c;
+      this.revealNode(p, pick.node);
       this.reveal = true;
     }
     this.save();
@@ -316,6 +295,7 @@ export default class PurposeTree extends View {
     const tab = props()?.tab === "personal" || props()?.tab === "work" ? props().tab : tabFor(this.tabs, sid, this.panel.personalSpaces); // props.tab：截圖用，跟 props.select 一樣只給 layout
     const shown = this.tabProjects(tab);
     this.sid = sid; this.tab = tab; this.shown = shown; // 拖曳放開時用
+    if (sid) this.seed(sp.map((x) => x.id));
     // 目前展開的專案不屬於這個分頁：改展開分頁裡的第一個（不寫回記憶，切回來又是原本那個）
     const openP = this.open === "" || shown.includes(this.open) ? this.open : shown[0] ?? "";
     this.cur = openP; // 目前實際顯示的專案（this.open 只記使用者的選擇，不被分頁篩選改寫）
@@ -578,7 +558,7 @@ export default class PurposeTree extends View {
           .when(lines.length > DOC_LINES, (e3) => e3.child(div().text_color(t.muted).child(W.firstLines(DOC_LINES, lines.length))))))));
   }
 
-  // 右上三個開關（每個專案各自記）：開＝亮底，關＝暗
+  // 分頁與右上三個開關
   modeBar(t, tab, sid, hasDoc) {
     const count = (tabId) => tabTicketCount(this.projects.filter((p) => this.inTab(p, tabId)).map((p) => this.viewDoc(p)));
     // 分頁裡有專案紅，或最下面那區有卡：標籤字用 statusColors(t).decide
@@ -591,14 +571,14 @@ export default class PurposeTree extends View {
         .child(flagged(id) ? div().text_color(statusColors(t).decide).child(label) : label).when(n > 0, (el) => el.child(div().text_size(11).text_color(t.dim).child(String(n))))
         .on_click((_e, cx) => { cx.stop_propagation(); this.openTab(id, sid, cx); });
     };
-    const v = this.view(this.cur);
+    const v = this.view();
     const sw = (key) => { const sty = switchStyle(v[key]); return div().id(`pt-sw-${key}`).h(24).px(8).flex().items_center().rounded(6).text_size(11.5).cursor_pointer()
       .bg(t[sty.bg]).text_color(t[sty.fg]).hover((s) => s.bg(t[sty.hoverBg]))
       .on_click((_e, cx) => this.setView(key, cx)).child(viewLabel(key, v[key])); };
-    return h_flex().h(40).flex_none().px(8).gap(4).items_center()
+    // 面板窄到放不下（英文、280px）時，三顆按鈕整組換到第二行靠右，不被切掉
+    return h_flex().min_h(40).py(6).flex_none().flex_wrap().px(8).gap(4).items_center()
       .children(["work", "personal"].map((id) => pill(id, this.panel.tabNames[id] ?? W.tabs[id], count(id))))
-      .child(div().flex_1())
-      .when(hasDoc, (el) => el.child(sw("tickets")).child(sw("far")).child(sw("empty")));
+      .when(hasDoc, (el) => el.child(h_flex().ml_auto().gap(4).child(sw("tickets")).child(sw("scope")).child(sw("empty"))));
   }
 
   // 一個專案：收著＝一列；展開＝整棵樹（根那列顯示專案名）
@@ -647,7 +627,8 @@ export default class PurposeTree extends View {
         .child(missing ? d.err : W.brokenFile(p, d.err))];
     }
     const order = (l) => orderTickets(l, (id) => this.todayById?.get(id) ?? null);
-    const plain = (({ collapsed, hideEmpty }) => visibleRows(d.doc, collapsed, hideEmpty, this.sel?.node ?? null, { tkOpen: new Set(this.tkOpen[p] ?? []), order }))(this.stateOf(p));
+    const { collapsed, hideEmpty, tkOpen } = treeState(d.doc, this.view(), p);
+    const plain = visibleRows(d.doc, collapsed, hideEmpty, this.sel?.node ?? null, { tkOpen, order });
     const marks = pathMarks(plain, this.sel);
     const rows = plain.map((r, i) => ({ ...r, mark: marks[i] }));
     const at = this.sel?.ticket ? plain.findIndex((r) => r.kind === "ticket" && r.node.id === this.sel.node && r.ticket.id === this.sel.ticket) : -1;
