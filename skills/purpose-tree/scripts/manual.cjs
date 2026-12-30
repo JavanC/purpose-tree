@@ -13,12 +13,15 @@ function isDate(s) {
 // `last_run: never`: nobody has run it yet, which is not the same as late.
 const isNever = (hc) => hc.last_run === 'never';
 const reminderOf = (hc) => (['string', 'number'].includes(typeof hc.reminded_by) && String(hc.reminded_by).trim()) || null;
+// last_run is the date a person wrote from their own calendar, so "today" is the local day, not the UTC one. Both as
+// UTC midnights, so that a day with a clock change is still one day.
+const today = (now) => { const d = new Date(now); return Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()); };
 
 // → { status, every_days, days_since_run, reminded_by }. A date that is wrong or in the future is never manual_ok.
 function manualCheck(hc, now) {
   const every = Number(hc.every_days) > 0 ? Number(hc.every_days) : DEFAULT_EVERY_DAYS;
   const last = String(hc.last_run || '');
-  const age = isDate(last) ? Math.floor((now - Date.parse(`${last}T00:00:00Z`)) / DAY_MS) : null;
+  const age = isDate(last) ? Math.floor((today(now) - Date.parse(`${last}T00:00:00Z`)) / DAY_MS) : null;
   const status = isNever(hc) ? 'manual_never_run' : age !== null && age >= 0 && age <= every ? 'manual_ok' : 'manual_overdue';
   return { status, every_days: every, days_since_run: age, reminded_by: reminderOf(hc) };
 }

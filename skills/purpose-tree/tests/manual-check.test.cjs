@@ -98,8 +98,30 @@ test('validator: last_run is a real date or never; anything else is an error, no
   assert.match(validated('', BY).errors.join('\n'), /needs last_run \(YYYY-MM-DD, or never\)/);
 });
 
+const inZone = (tz, fn) => {
+  const was = process.env.TZ;
+  process.env.TZ = tz;
+  try { return fn(); } finally { if (was === undefined) delete process.env.TZ; else process.env.TZ = was; }
+};
+
 test('manualCheck: on the last day it is still ok, the day after it is late', () => {
   const at = (iso) => manualCheck({ last_run: '2026-12-01', every_days: 7 }, new Date(iso)).status;
-  assert.strictEqual(at('2026-12-08T23:59:00Z'), 'manual_ok');
-  assert.strictEqual(at('2026-12-09T00:00:00Z'), 'manual_overdue');
+  inZone('UTC', () => {
+    assert.strictEqual(at('2026-12-08T23:59:00Z'), 'manual_ok');
+    assert.strictEqual(at('2026-12-09T00:00:00Z'), 'manual_overdue');
+  });
+});
+
+test('manualCheck: days are counted on the calendar of whoever runs it, not of UTC', () => {
+  const check = (last, iso) => manualCheck({ last_run: last, every_days: 7 }, new Date(iso));
+  inZone('Asia/Taipei', () => {
+    // 01:00 on the 2nd in Taipei, still the 1st in UTC: run that day, not a date in the future
+    assert.deepStrictEqual([check('2026-12-02', '2026-12-01T17:00:00Z').status, check('2026-12-02', '2026-12-01T17:00:00Z').days_since_run], ['manual_ok', 0]);
+    assert.strictEqual(check('2026-12-01', '2026-12-08T16:00:00Z').status, 'manual_overdue');
+    assert.strictEqual(check('2026-12-01', '2026-12-08T15:59:00Z').status, 'manual_ok');
+  });
+  inZone('America/Los_Angeles', () => {
+    // 20:00 on the 1st there, already the 2nd in UTC: the 2nd has not come yet
+    assert.strictEqual(check('2026-12-02', '2026-12-02T04:00:00Z').status, 'manual_overdue');
+  });
 });
