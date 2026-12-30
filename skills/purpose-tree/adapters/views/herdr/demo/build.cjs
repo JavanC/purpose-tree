@@ -72,12 +72,18 @@ root:
             owner: ops
             last_run: 2026-10-01
             every_days: 30
+            reminded_by: ${q(T('the monthly on-call handover', '每月值班交接')[l])}
     - id: room_ready
       purpose: ${q(CABIN.room_ready[l])}
       realized_by:
         - id: cleaning_plan
           purpose: ${q(CABIN.cleaning_plan[l])}
           realized_by: [src/cleaning.ts]
+          health_check:
+            kind: manual
+            owner: ops
+            last_run: never
+            reminded_by: ${q(T('the Monday meeting', '每週一的會議')[l])}
         - id: keys_work
           purpose: ${q(CABIN.keys_work[l])}
           status: planned

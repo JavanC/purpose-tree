@@ -21,7 +21,7 @@ except these, which the skills read (the validator checks `sync_ignore`):
 | `status_note` | no | string | Current state, known gaps. |
 | `metrics` | no | list of `{name, source, healthy}` | **What to achieve.** `healthy` is the target. |
 | `tests` | no | list of strings | Test file patterns: **the implementation is correct**. Unit tests go here, never in `health_check`. |
-| `health_check` | no | `{command, fails_when, expected?}` or `{kind: manual, owner, last_run, every_days?}` | **The purpose is met on real data.** Exit 0 = healthy. Counts only with `fails_when`. See below. |
+| `health_check` | no | `{command, fails_when, expected?}` or `{kind: manual, owner, last_run, every_days?, reminded_by?}` | **The purpose is met on real data.** Exit 0 = healthy. Counts only with `fails_when`. See below. |
 | `agents` | no | list | Legacy: agents serving this purpose. Prefer listing them in `realized_by`. |
 | `goals` | no | map | Legacy: `{id: node}` children. Read as sub-purposes. |
 | `reviewed` | no | list of block mappings | Suggestions a full review showed about this node, with the answer. Written by `purpose-review`; see below. |
@@ -77,15 +77,31 @@ health_check:
 
 `fails_when` must be a string.
 
-A check a machine cannot run is written as a manual check. `review` reports `manual_overdue` when `last_run` is older than `every_days` (default 30):
+A check a machine cannot run is written as a manual check:
 
 ```yaml
 health_check:
   kind: manual
   owner: Ada
-  last_run: 2026-11-20
-  every_days: 14
+  last_run: 2026-11-20              # or: never
+  every_days: 14                    # default 30
+  reminded_by: the Monday meeting   # what gets it run: a schedule, a meeting, a person
 ```
+
+- `last_run: never` says that nobody has run it yet. Do not make up a date: the check would look late, and it is not.
+- Without `reminded_by` nobody will remember to run it. The validator warns and the review lists it as a gap; it is not an error.
+
+The review, the terminal view and the Herdr panel agree on how it stands:
+
+| The check | Review and terminal | Herdr panel |
+|---|---|---|
+| Run within `every_days` | `manual_ok` | no tag |
+| `last_run` older than `every_days`, or in the future | `manual_overdue` | **Check overdue** |
+| `last_run: never` | `manual_never_run` | **Never run** |
+| No `reminded_by` (in addition to one of the above) | `no_reminder` | **No reminder** |
+
+A `last_run` that is neither a date nor `never` is an error in the validator; until it is fixed, the check shows as `manual_overdue`.
+On a `paused` or `planned` purpose a missing `reminded_by` is not reported, and the views show that status in place of the check.
 
 ## `tests` vs `health_check`
 

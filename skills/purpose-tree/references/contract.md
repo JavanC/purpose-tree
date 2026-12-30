@@ -242,7 +242,7 @@ that draws more than text (herdr) draws a project from this file alone, one per 
 | `sources.tasks.warnings`, `sources.checks.warnings` | Only when there are any: one line per task whose state is not known here, and one for a file of a later version. |
 | `sources.tasks.unknown_states` | Only when there are any: `[{id, state}]`, the tasks whose state is not known here, with the word their tracker used. |
 | `sources.tasks.schema_version`, `sources.checks.schema_version` | Only when that file is of a later version than `view.cjs` reads. |
-| `nodes` | Pre-order (a parent before its children). `health` is a check result (`ok`, `failing`, `false_green`, `no_check`, `negative_error`, `not_run`, `unknown`, `manual_ok`, `manual_overdue`), `paused` or `planned`, or `null` when the node has no check. `own` counts the node's open tasks, `total` its subtree's. |
+| `nodes` | Pre-order (a parent before its children). `health` is a check result (`ok`, `failing`, `false_green`, `no_check`, `negative_error`, `not_run`, `unknown`, `manual_ok`, `manual_overdue`, `manual_never_run`), `paused` or `planned`, or `null` when the node has no check. `no_reminder: true` is there only when a manual check has no `reminded_by`. `own` counts the node's open tasks, `total` its subtree's. |
 | `nodes[].tasks` | Open tasks, as in the snapshot, without `node`. Idle tasks with no due date are left out unless `--all`. |
 | `unbound` | Open tasks whose node is missing or not in the tree. |
 | `draft_bound` | Open tasks bound to a draft purpose (`node` is `draft:<slug>`), waiting for the review to accept it. |

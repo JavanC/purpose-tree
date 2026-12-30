@@ -46,6 +46,10 @@ function notesOf(j) {
     ...[...byState].map(([state, ids]) => W.unknownState(state, ids.slice(0, MAX_IDS), Math.max(0, ids.length - MAX_IDS)))];
 }
 
+// 人工檢查要人動手的事 → words.js 的鍵，一件一枚標籤。狀態由 view.cjs 判斷，這裡只換成字；manual_ok 沒事，不畫
+const MANUAL_TAG = { manual_never_run: "neverRun", manual_overdue: "checkOverdue" };
+const manualTags = (n) => [MANUAL_TAG[str(n.health)], n.no_reminder === true && "noReminder"].filter(Boolean);
+
 // view json → { doc } | { err }（own／subtree 由 logic.js scopeDoc 算）
 export function docFromView(text, slug = "") {
   const r = read(text);
@@ -56,7 +60,8 @@ export function docFromView(text, slug = "") {
     nodes.set(n.id, {
       id: n.id, parent: typeof n.parent === "string" ? n.parent : null, children: [],
       purpose: str(n.purpose), status: n.status === "paused" || n.status === "planned" ? n.status : "active",
-      health: "", // 原本的面板不畫健康檢查
+      health: "", // 機器跑的檢查不畫；人工檢查要人動手的才畫（manualTags）
+      manual: manualTags(n),
       tickets: (Array.isArray(n.tasks) ? n.tasks : []).filter((t) => t && t.id != null).map((t) => ticket(t, n.id)),
       own: { active: 0, todo: 0 }, subtree: { active: 0, todo: 0 },
     });

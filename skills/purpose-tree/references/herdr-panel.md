@@ -15,6 +15,7 @@ an English and a Chinese version, listed below. If you cannot tell which one the
 | **Near** / **All** | **近期** / **全期** | Second button: which tasks are listed. |
 | **Lean** / **Full** | **分枝** / **全樹** | Third button: which purposes are listed. |
 | **Paused**, **Planned** | **暫停**, **計畫** | Tag after a purpose. |
+| **Never run**, **Check overdue**, **No reminder** | **從沒跑過**, **檢查逾期**, **沒寫誰提醒** | Tag after a purpose or a project's name ([below](#what-do-the-tags-about-a-check-mean)). |
 | **Other…**, **Details** | **其他…**, **細節** | On a decision card. |
 | **Other thoughts, Enter to send** | **其他想法，Enter 送出** | In the text box that **Other…** opens. |
 | **Record the answer: …** | **記下答案：…** | The command that records the answer, when the panel cannot do it itself. |
@@ -112,6 +113,19 @@ A very long number in a task's id is shortened to its last digits.
 | Grey text under a purpose | Its description. |
 | White dashes moving along the lines | The path from the project down to what is selected. Each purpose on it shows its description. |
 | Grey line above the tree, or under a project's name | A message ([below](#messages)). |
+
+## What do the tags about a check mean?
+
+Some purposes have a check that only a person can run. A tag says what is left to do about it.
+
+| Tag | Meaning |
+|---|---|
+| **Never run** | Nobody has run the check yet. |
+| **Check overdue** | It was last run longer ago than the tree allows. |
+| **No reminder** | The tree does not say what gets the check run (`reminded_by`). |
+
+No tag does not mean that all is well: the panel does not show the checks a machine runs. Those are in the terminal view.
+With **Lean** on, a purpose with no open task is not listed, and neither is its tag.
 
 ## Why does a project have this color?
 

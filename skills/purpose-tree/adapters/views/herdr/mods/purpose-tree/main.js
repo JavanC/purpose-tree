@@ -701,6 +701,7 @@ export default class PurposeTree extends View {
       .child(div().w_full().flex_1().when(below, (el) => el.child(vline(r?.mark?.dotBelow ? t.foreground : lc, Boolean(r?.mark?.dotBelow), SEG_START.rootBelow, true))));
     const title = h_flex().id(`pt-p-${p}`).h(ROW + 4).flex_none().gap(6).items_center().min_w(0).pr(10).cursor_pointer()
       .child(div().text_size(13.5).font_semibold().text_color(({ decide: statusColors(t).decide, muted: t.muted, foreground: t.foreground })[projectNameTone({ flagged: this.projFlag?.(p), empty: Boolean(n && dot(n).total === 0) })]).child(projectLabel(p)))
+      .children((n?.manual ?? []).map((k) => tag(W[k], t))) // 根目的沒有自己的列，標籤放專案列
       // 回饋 10：名稱旁不畫箭頭（展開與否看樹本身）；被藏的沒票子目的由右上「分枝／全樹」開關控制
       .on_click(this.rowClick((cx) => {
         if (!isOpen || !n) return this.openProject(p, cx);
@@ -735,6 +736,7 @@ export default class PurposeTree extends View {
         .when(sel, (el) => el.font_semibold()).child(n.id))
       .when(paused, (el) => el.child(tag(W.paused, t)))
       .when(planned, (el) => el.child(tag(W.planned, t)))
+      .children(n.manual.map((k) => tag(W[k], t)))
       .on_click((_e, cx) => { cx.stop_propagation(); this.toggleSel(n.id, cx); });
     return h_flex().id(`pt-r-${n.id}`).flex_none().px(8).items_start().when(sel, (el) => el.bg(t.raised))
       .children(r.guides.map(guide))

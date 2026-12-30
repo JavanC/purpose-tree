@@ -10,7 +10,7 @@
 #   paused_reason: status 為 paused 或 planned 時必填：為什麼，以及怎麼恢復
 #   metrics:       怎麼衡量成效 [{name, source, healthy}]
 #   tests:         葉節點層級的驗證 [測試檔樣式]
-#   health_check:  {command, fails_when} 或 {kind: manual, owner, last_run}。所驗的資料不存在時必須失敗。
+#   health_check:  {command, fails_when} 或 {kind: manual, owner, last_run（日期或 never）, reminded_by}。所驗的資料不存在時必須失敗。
 #
 # 兩棵子樹：in_project（A 樹：skill 在專案裡做什麼）與 self_improvement（B 樹：skill 自己怎麼變好）。
 #
@@ -246,9 +246,10 @@ root:
                 - "維護者自己的 herdr 面板（不在這個 repo）"
               tests:
                 - skills/purpose-tree/tests/view.test.cjs
+                - skills/purpose-tree/tests/manual-check.test.cjs
               status_note: >-
                 測試：ok、failing、false_green、no_check、negative_error、manual_ok、manual_overdue、
-                paused、planned、待驗，每種一個節點，輸出各自可辨；檢查檔裡沒有的 command 檢查是 not_run，不算 ok。
+                manual_never_run、沒寫誰提醒（no_reminder）、paused、planned、待驗，每種一個節點，輸出各自可辨；檢查檔裡沒有的 command 檢查是 not_run，不算 ok。
                 view 不跑檢查，只讀存下來的 review.cjs --run-checks 輸出。
             - id: stale_data_flagged
               purpose: 資料過期或壞掉時明確標出，不冒充最新。工作狀態、工作數、檢查結果都適用。

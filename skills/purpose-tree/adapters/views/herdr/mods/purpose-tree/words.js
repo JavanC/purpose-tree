@@ -11,6 +11,7 @@ const zh = {
   tabs: { work: "工作", personal: "個人" },
   orphans: "沒掛到目的的卡", noProject: "沒寫專案", toSort: "目的要整理的票",
   paused: "暫停", planned: "計畫",
+  neverRun: "從沒跑過", checkOverdue: "檢查逾期", noReminder: "沒寫誰提醒",
   other: "其他…", details: "細節", sep: "：",
   views: { tickets: { off: "折疊", on: "展開" }, far: { off: "近期", on: "全期" }, empty: { off: "分枝", on: "全樹" } },
   review: { unlabeled: "未標目的", unknown_node: "節點不存在", new_purpose: "需要新目的", mismatch: "標籤與描述不一致" },
@@ -53,6 +54,7 @@ const en = {
   tabs: { work: "Work", personal: "Personal" },
   orphans: "Cards not tied to a purpose", noProject: "No project", toSort: "Tasks to sort out",
   paused: "Paused", planned: "Planned",
+  neverRun: "Never run", checkOverdue: "Check overdue", noReminder: "No reminder",
   other: "Other…", details: "Details", sep: ": ",
   // 跟認可的英文截圖同一組字（2026-12-19）
   views: { tickets: { off: "Fold", on: "Open" }, far: { off: "Near", on: "All" }, empty: { off: "Lean", on: "Full" } },

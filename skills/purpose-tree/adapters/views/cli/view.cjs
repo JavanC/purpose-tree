@@ -17,6 +17,7 @@ const { collectNodes, findTree } = require(path.join(lib, 'tree.cjs'));
 const { locate } = require(path.join(lib, 'locate.cjs'));
 const { readWork } = require(path.join(lib, 'workfile.cjs'));
 const decisions = require(path.join(lib, 'decisions.cjs'));
+const { manualCheck } = require(path.join(lib, 'manual.cjs'));
 const { SCHEMA_VERSION, checkVersion, fromSnapshot } = require(path.join(lib, 'contract.cjs'));
 
 const CHECK_RESULTS = ['ok', 'failing', 'false_green', 'no_check', 'negative_error'];
@@ -66,19 +67,15 @@ function readChecks(file, now, maxAgeDays) {
   return { source: { state: now - t > maxAgeDays * 86400000 ? 'stale' : 'ok', generated_at: doc.generated_at, age_days: age, ...said }, byId };
 }
 
-function manualStatus(hc, now) {
-  const t = Date.parse(String(hc.last_run || '') + 'T00:00:00Z');
-  const every = Number(hc.every_days) > 0 ? Number(hc.every_days) : 30;
-  const age = Number.isNaN(t) ? null : Math.floor((now - t) / 86400000);
-  return age !== null && age >= 0 && age <= every ? 'manual_ok' : 'manual_overdue';
-}
-
-// { health, stale_health }. health is null when the node has nothing to show.
+// { health, stale_health, no_reminder? }. health is null when the node has nothing to show.
 function healthOf(node, checks, now) {
   if (node.status === 'paused' || node.status === 'planned') return { health: node.status, stale_health: false };
   const hc = node.health_check;
   if (!hc || typeof hc !== 'object') return { health: null, stale_health: false };
-  if (hc.kind === 'manual') return { health: manualStatus(hc, now), stale_health: false };
+  if (hc.kind === 'manual') {
+    const m = manualCheck(hc, now);
+    return { health: m.status, stale_health: false, ...(m.reminded_by ? {} : { no_reminder: true }) };
+  }
   if (checks.byId === null) return { health: 'unknown', stale_health: true };
   const c = checks.byId.get(String(node.id));
   const stale = checks.source.state === 'stale';
@@ -201,6 +198,7 @@ function render(v) {
     const parts = [`${lead}${branch}${n.id}`];
     if (n.total > 0 || n.stale_work) parts.push(`[${n.total}${n.stale_work ? ' stale' : ''}]`);
     if (n.health) parts.push(n.health + (n.stale_health ? ' stale' : ''));
+    if (n.no_reminder) parts.push('no_reminder');
     if (n.awaiting_since) parts.push(`awaiting_check since ${n.awaiting_since}`);
     if (n.collapsed) parts.push('…');
     lines.push(parts.join('  '));

@@ -7,6 +7,7 @@
 
 const fs = require('fs');
 const path = require('path');
+const { isDate, isNever, reminderOf } = require('./manual.cjs');
 
 // ── Minimal YAML subset parser ────────────────────────────────────────────
 // Supports: block mappings, block sequences (of scalars or mappings), quoted and
@@ -202,8 +203,7 @@ const CONFIRMED_KEYS = new Set(['by', 'on']);
 // source: where the node's purpose was inferred from. One entry per origin.
 const SOURCE_KINDS = new Set(['doc', 'code', 'commit', 'ticket', 'conversation', 'other']);
 const SOURCE_KEYS = new Set(['kind', 'ref', 'note']);
-const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
-const DATE = { test: (s) => DATE_RE.test(s) && new Date(s + 'T00:00:00Z').toISOString().slice(0, 10) === s };
+const DATE = { test: isDate };
 const text = (x) => (typeof x === 'string' || typeof x === 'number' ? String(x).trim() : '');
 // reviewed: one entry per suggestion item shown about the node, with the human's answer.
 const REVIEWED_KINDS = new Set(['better_means', 'ticket', 'repeated_work', 'grow_children', 'split', 'merge', 'stale', 'delete']);
@@ -255,9 +255,10 @@ function validate(doc) {
       if (typeof hc !== 'object' || Array.isArray(hc)) errors.push(`${where}: health_check must be a mapping`);
       else if (hc.kind === 'manual') {
         if (!text(hc.owner)) errors.push(`${where}: manual health_check needs an owner`);
-        if (hc.last_run === undefined || hc.last_run === null || hc.last_run === '') errors.push(`${where}: manual health_check needs last_run`);
-        else if (!DATE.test(String(hc.last_run))) errors.push(`${where}: manual health_check last_run must be YYYY-MM-DD (got "${hc.last_run}")`);
+        if (hc.last_run === undefined || hc.last_run === null || hc.last_run === '') errors.push(`${where}: manual health_check needs last_run (YYYY-MM-DD, or never)`);
+        else if (!isNever(hc) && !DATE.test(String(hc.last_run))) errors.push(`${where}: manual health_check last_run must be YYYY-MM-DD or never (got "${hc.last_run}")`);
         if (hc.every_days !== undefined && !(Number(hc.every_days) > 0)) errors.push(`${where}: manual health_check every_days must be a positive number`);
+        if (st === 'active' && !reminderOf(hc)) warnings.push(`${where}: manual health_check has no reminded_by; nothing says what gets it run (a schedule, a meeting, a person)`);
       } else if (hc.kind !== undefined && hc.kind !== 'command') {
         errors.push(`${where}: health_check kind must be command|manual (got "${hc.kind}")`);
       } else if (!hc.command) errors.push(`${where}: health_check needs a command`);

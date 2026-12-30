@@ -209,7 +209,7 @@
       "depth": 2,
       "purpose": "打掃依入住時間排程。",
       "status": "active",
-      "health": null,
+      "health": "manual_never_run",
       "stale_health": false,
       "awaiting_since": null,
       "own": 2,

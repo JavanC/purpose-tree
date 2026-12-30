@@ -220,7 +220,7 @@ test('panel: projects can be dragged into an order per tab; the order is kept an
   for (const type of ['up', 'click', 'leave']) assert.strictEqual(L.dragNext(s, { type }), null, `${type} ends it`);
 });
 
-test('panel: no health-check tags (as the private panel); paused and planned purposes still get a tag', async () => {
+test('panel: no tags for the checks a machine runs (manual ones: manual-check.test.cjs); paused and planned purposes still get a tag', async () => {
   const src = fs.readFileSync(path.join(PANEL, 'main.js'), 'utf8');
   assert.doesNotMatch(src, /\.health\b/, 'main.js draws no health tag');
   assert.match(src, /tag\(W\.paused, t\)/, 'control: the paused tag is still drawn');
