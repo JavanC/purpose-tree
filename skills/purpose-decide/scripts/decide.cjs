@@ -166,11 +166,13 @@ function cmdList() {
 
 const TOLD = { sent: 'The agent was told', failed: 'The agent was not told', unsure: 'It is not known whether the agent was told' };
 // The answer is saved by now: what became of the message changes nothing about that.
-function report(all, c, state, answer, told, json) {
+// taking (for state 'already'): 'waiting', taken by this run ('now'), or taken before.
+function report(all, c, state, answer, told, json, taking) {
   const again = `decide.cjs notify ${cards.argsFor(all.cards, c)}`;
   if (json) { console.log(JSON.stringify({ id: c.id, rev: c.rev, state, answer: answer.answer, told: told ? told.state : null, said: told ? told.said : null })); return; }
   console.log(`${c.id}: ${answer.answer}`);
-  if (state === 'already') console.log(cards.isWaiting(c) ? `It was already answered so; no agent has taken it yet. To tell the agent again: ${again}` : 'It was already answered so, and taken; nothing was done');
+  const already = { waiting: `no agent has taken it yet. To tell the agent again: ${again}`, now: 'you have taken it now', before: 'and taken; nothing was done' };
+  if (state === 'already') console.log(`It was already answered so${taking === 'before' ? ', ' : '; '}${already[taking]}`);
   if (told && told.state !== 'none') console[told.state === 'sent' ? 'log' : 'error'](`${TOLD[told.state]}${told.said ? `: ${told.said}` : ''}${told.state === 'sent' ? '' : `. To try again: ${again}`}`);
 }
 
@@ -178,15 +180,17 @@ function cmdAnswer(f) {
   const all = cards.load(process.cwd());
   const c = find(all, f);
   const want = wanted(c.card, f);
-  let state;
+  let state, taking;
   update(all, c, (now) => {
+    // Said from what is under the lock: `c` was read before it.
+    taking = now.to_take !== true ? 'before' : f.take ? 'now' : 'waiting';
     const same = now.answer !== undefined && String(now.answer) === want.answer;
     if (now.answer !== undefined && !same && !f.change) throw new BadInput(`${c.id} is already answered: ${now.answer}. To replace that answer, add --change`);
     state = same ? 'already' : 'recorded';
     if (same && !(f.take && now.to_take === true)) return null;
     return { ...want, answered: today(), to_take: f.take ? undefined : true };
   });
-  report(all, c, state, want, state === 'recorded' && !f.take ? tell(all, c, want) : null, f.json);
+  report(all, c, state, want, state === 'recorded' && !f.take ? tell(all, c, want) : null, f.json, taking);
 }
 
 function cmdTake(f) {

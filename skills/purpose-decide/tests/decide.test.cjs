@@ -223,6 +223,20 @@ test('answer --take: the agent that heard the answer records and takes it in one
   assert.deepStrictEqual([r.read()[0].choice, r.read()[0].to_take], ['A', undefined]);
 });
 
+// The panel records the answer first; the agent that asked then records the same one with --take.
+test('answer --take on an answer that waits takes it, and does not say that nobody has', () => {
+  const r = repo();
+  r.run(['card'], CARD);
+  r.run(['answer', '--id', 'D-1', '--choice', 'A']);
+  assert.match(r.run(['answer', '--id', 'D-1', '--choice', 'A']).out, /no agent has taken it yet/, 'control: it waits');
+  const took = r.run(['answer', '--id', 'D-1', '--choice', 'A', '--take']);
+  assert.strictEqual(took.code, 0);
+  assert.match(took.out, /you have taken it now/);
+  assert.doesNotMatch(took.out, /no agent has taken|notify|nothing was done/);
+  assert.strictEqual(r.read()[0].to_take, undefined);
+  assert.match(r.run(['answer', '--id', 'D-1', '--choice', 'A', '--take']).out, /taken; nothing was done/, 'the second time there is nothing left to take');
+});
+
 test('--rev: an answer to a card whose text changed is refused; the present one is accepted', () => {
   const r = repo();
   r.run(['card'], CARD);
