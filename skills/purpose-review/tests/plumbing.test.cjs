@@ -165,6 +165,17 @@ test('manual check last run before the work (since) is not cleared', () => {
   assert.match(r.workText(), /node: checked/);
 });
 
+test('manual check never run, or with a last_run that is no date: the work is not cleared, whatever since says', () => {
+  for (const [last, since, status] of [['never', '2026-12-18', 'manual_never_run'], ['never', null, 'manual_never_run'], ['soon', '2026-12-18', 'manual_before_work'], ['soon', null, 'manual_before_work']]) {
+    const r = repo({ work: `awaiting_check:\n  - node: checked\n${since ? `    since: ${since}\n` : ''}` });
+    r.write('purpose-tree.yaml', MANUAL.replace('last_run: 2026-12-10', `last_run: ${last}`));
+    const { json } = r.run('--run-checks');
+    assert.strictEqual(json.awaiting.checked[0].status, status, `${last}, since ${since}`);
+    assert.deepStrictEqual(json.awaiting.cleared, [], `${last}, since ${since}`);
+    assert.match(r.workText(), /node: checked/);
+  }
+});
+
 test('CRLF work file with a commented header is still cleared', () => {
   const r = repo({ work: 'awaiting_check:  # verify\r\n  - node: checked\r\n    since: 2026-12-18\r\n' });
   const { json } = r.run('--run-checks');

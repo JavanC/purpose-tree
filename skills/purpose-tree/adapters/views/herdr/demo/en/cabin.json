@@ -209,7 +209,7 @@
       "depth": 2,
       "purpose": "Cleaning is planned around check-ins.",
       "status": "active",
-      "health": null,
+      "health": "manual_never_run",
       "stale_health": false,
       "awaiting_since": null,
       "own": 2,
@@ -303,6 +303,7 @@
   "decisions": [
     {
       "id": "D-1",
+      "rev": "42f0571b",
       "node": "prices_right",
       "task": "CB-14",
       "asked": "2026-12-18",
@@ -318,5 +319,6 @@
         }
       ]
     }
-  ]
+  ],
+  "to_take": []
 }

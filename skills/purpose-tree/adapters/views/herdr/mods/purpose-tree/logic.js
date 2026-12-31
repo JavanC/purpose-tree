@@ -12,23 +12,28 @@ export function dot(node) {
 
 const total = (n) => n.subtree.active + n.subtree.todo;
 
-// 分頁（公司／個人）旁的數字＝該分頁各專案「畫面上」根圓點的票數加總。吃 scopeDoc 後的 doc，所以跟著近期／全期開關變。
+// 分頁（公司／個人）旁的數字＝該分頁各專案「畫面上」根圓點的票數加總。吃 scopeDoc 後的 doc，所以跟著範圍按鈕變。
 export const tabTicketCount = (scopedDocs) => scopedDocs.reduce((s, d) => s + (d?.nodes.get(d.root) ? dot(d.nodes.get(d.root)).total : 0), 0);
 
-// ───── 近期範圍與三個開關（round j／k）─────
+// ───── 票的範圍與三個開關（round j／k）─────
 // 近期＝逾期、N+2 個工作日內到期（N＝今天，工作日算法同 today.js）、進行中、待決策（waiting 或有決策卡）、今天完成。
 // 其餘（含沒有 due 的）＝「N+2 以後」。due 一律先 today 的 info(id).due、沒有才用票自己的（ticketDue，顏色、日期、排序同一順序）。
-export function isNear(tk, { today, info, hasCard }) {
+// 「今日」＝同一套，只是到期日只算到今天。
+export function isNear(tk, { today, info, hasCard }, until = nextWorkday(today, 2)) {
   if (tk.done || tk.active || tk.needsDecision || hasCard(tk)) return true;
   const due = ticketDue(tk, info(tk.id));
-  return Boolean(due) && due <= nextWorkday(today, 2);
+  return Boolean(due) && due <= until;
 }
-// 回一份新 doc：includeFar 關時只留近期的票；每個節點的 own／subtree 一律由「留下的票」重算（完成的票列出但不計數），
+// 範圍按鈕依這個順序輪流，由小到大；沒有記錄時是 near。
+export const SCOPES = ["today", "near", "all"];
+export const nextScope = (s) => SCOPES[(SCOPES.indexOf(s) + 1) % SCOPES.length];
+// 回一份新 doc：只留 scope 範圍內的票；每個節點的 own／subtree 一律由「留下的票」重算（完成的票列出但不計數），
 // 數字因此永遠跟畫面上的票一致（不用樹資料自帶的 own／subtree）。
-export function scopeDoc(doc, { today, info, hasCard, includeFar }) {
+export function scopeDoc(doc, { today, info, hasCard, scope }) {
   const ctx = { today, info, hasCard };
+  const keep = scope === "all" ? () => true : (t) => isNear(t, ctx, scope === "today" ? today : undefined);
   const nodes = new Map();
-  for (const n of doc.nodes.values()) nodes.set(n.id, { ...n, tickets: includeFar ? n.tickets : n.tickets.filter((t) => isNear(t, ctx)) });
+  for (const n of doc.nodes.values()) nodes.set(n.id, { ...n, tickets: n.tickets.filter(keep) });
   const own = (n) => {
     // 進行中（轉圈）＝today 資料標 working（有 agent 正在做這張票）；票在 tracker 上的狀態不算。
     // 跟票列 ticketDot 的 busy 同一條件
@@ -50,32 +55,52 @@ export function scopeDoc(doc, { today, info, hasCard, includeFar }) {
   return { ...doc, nodes };
 }
 
-// 每個專案的三個開關 { tickets: 展開（折疊／展開）, far: 全期（近期／全期）, empty: 全樹（分枝／全樹） }，預設都關。
-// 舊記錄沒有 tickets 欄位時，看該專案 tkOpen 是否非空（舊「含票」展開過＝開）。
-export function parseViews(raw, tkOpen = {}) {
-  try {
-    const o = JSON.parse(raw ?? "{}");
-    if (!o || typeof o !== "object" || Array.isArray(o)) return {};
-    const out = {};
-    for (const [k, v] of Object.entries(o)) {
-      if (!v || typeof v !== "object" || Array.isArray(v)) continue;
-      out[k] = { tickets: typeof v.tickets === "boolean" ? v.tickets : (tkOpen?.[k] ?? []).length > 0, far: v.far === true, empty: v.empty === true };
-    }
-    return out;
-  } catch { return {}; }
+// ───── 一個 Space 一份記錄 ─────
+// { tickets: 展開（折疊／展開）, scope: 範圍（今日／近期／全期）, empty: 全樹（分枝／全樹）, folds }，所有專案共用。
+// folds：專案 → 使用者一個一個點出來的差異 { collapsed: 收起的, shown: 分枝時點開看沒票的, shut: 展開時收掉票的 }。
+// 只存差異，樹每次由按鈕算（treeState），所以按鈕寫的和樹不會矛盾。
+const FOLDS = ["collapsed", "shown", "shut"];
+const START = { tickets: false, scope: "near", empty: false, folds: {} };
+const isMap = (o) => Boolean(o) && typeof o === "object" && !Array.isArray(o);
+const parseMap = (raw) => { try { const o = JSON.parse(raw ?? "{}"); return isMap(o) ? o : {}; } catch { return {}; } };
+const strings = (a) => (Array.isArray(a) ? a.filter((x) => typeof x === "string") : []);
+
+// localStorage "spaceViews"：space id → 記錄；壞掉的欄位退回預設
+export function parseSpaceViews(raw) {
+  return Object.fromEntries(Object.entries(parseMap(raw)).filter(([, v]) => isMap(v)).map(([sid, v]) => [sid, {
+    tickets: v.tickets === true, scope: SCOPES.includes(v.scope) ? v.scope : START.scope, empty: v.empty === true,
+    folds: Object.fromEntries(Object.entries(isMap(v.folds) ? v.folds : {}).map(([p, f]) => [p, Object.fromEntries(FOLDS.map((k) => [k, strings(f?.[k])]))])),
+  }]));
 }
-// legacy＝舊版這個專案的收合記錄 { collapsed, hideEmpty, tkOpen? } 或 null。舊「全部」＝有記錄而且 hideEmpty 空 → 全樹；其餘都關。
-export function viewFor(views, p, legacy) {
-  if (views?.[p]) return views[p];
-  return { tickets: Boolean(legacy?.tkOpen?.length), far: false, empty: Boolean(legacy) && legacy.hideEmpty.length === 0 };
+export const spaceView = (views, sid) => views?.[sid] ?? START;
+
+// 舊版以專案為 key 存在 views／collapsed／hideEmpty／tkOpen（所有 space 共用）。取專案 p 的按鈕當起點，各專案收起的目的照留。
+// 更舊的記錄：沒有 tickets 看 tkOpen 是否非空，沒有 scope 看 far；完全沒有按鈕記錄時，有收合記錄而且 hideEmpty 空＝全樹。
+// 沒有 hideEmpty 的 collapsed 是更早的「最小」，不沿用。
+// others：p 沒有舊記錄時可以改用的專案（上次打開的專案已經不在了才給）。
+export function oldView({ views, collapsed, hideEmpty, tkOpen }, p, others = []) {
+  const all = parseMap(views);
+  if (!isMap(all[p])) p = others.find((x) => isMap(all[x])) ?? p;
+  const folded = hideEmpty == null ? {} : parseCollapsed(collapsed), v = all[p];
+  const folds = Object.fromEntries(Object.entries(folded).map(([k, ids]) => [k, { collapsed: ids, shown: [], shut: [] }]));
+  const listed = (parseCollapsed(tkOpen)[p] ?? []).length > 0;
+  if (!isMap(v)) return { ...START, tickets: Boolean(folded[p]) && listed, empty: Boolean(folded[p]) && !parseCollapsed(hideEmpty)[p]?.length, folds };
+  return { tickets: typeof v.tickets === "boolean" ? v.tickets : listed, scope: SCOPES.includes(v.scope) ? v.scope : v.far === true ? "all" : START.scope, empty: v.empty === true, folds };
 }
 
-// 啟動時把每個還沒有新記錄、但有舊收合記錄的專案遷移一次並存下來：viewFor 每次都從「目前」的 hideEmpty 推，
-// 不存的話使用者點空 hideEmpty 後「全樹」會自己變開。
-export function migrateViews(views, collapsed, hideEmpty, tkOpen) {
-  const out = { ...views };
-  for (const p of Object.keys(collapsed ?? {})) if (!out[p]) out[p] = viewFor(out, p, { collapsed: collapsed[p], hideEmpty: hideEmpty?.[p] ?? [], tkOpen: tkOpen?.[p] ?? [] });
-  return out;
+// 按一顆按鈕，回新記錄。跟這顆按鈕矛盾的手動差異在每個專案都清掉：折疊／展開＝全部重來，分枝／全樹＝收起的留著，範圍＝只重列票。
+export function pressView(rec, key) {
+  const kept = key === "tickets" ? [] : key === "empty" ? ["collapsed"] : ["collapsed", "shown"];
+  return { ...rec, [key]: key === "scope" ? nextScope(rec.scope) : !rec[key],
+    folds: kept.length ? Object.fromEntries(Object.entries(rec.folds).map(([p, f]) => [p, { collapsed: [], shown: [], shut: [], ...Object.fromEntries(kept.map((k) => [k, f[k]])) }])) : {} };
+}
+export const withFold = (rec, p, change) => ({ ...rec, folds: { ...rec.folds, [p]: { collapsed: [], shown: [], shut: [], ...rec.folds[p], ...change } } });
+
+// 專案 p 的樹怎麼畫：按鈕算出來的，再套上手動差異
+export function treeState(doc, rec, p) {
+  const st = viewState(doc, rec), f = rec.folds[p];
+  const less = (set, ids) => new Set([...(set ?? [])].filter((id) => !ids?.includes(id)));
+  return { collapsed: new Set(f?.collapsed), hideEmpty: less(st.hideEmpty, f?.shown), tkOpen: less(st.tkOpen, f?.shut) };
 }
 
 // 展開狀態＝{ collapsed, hideEmpty }（都是節點 id 集合）。
@@ -86,7 +111,7 @@ export function migrateViews(views, collapsed, hideEmpty, tkOpen) {
 export function minimalState(doc, { showEmpty = false } = {}) {
   return { collapsed: new Set(), hideEmpty: showEmpty ? new Set() : new Set([...doc.nodes.values()].filter((n) => n.children.length > 0).map((n) => n.id)) };
 }
-// 「展開」＝精簡的路徑，再讓每個自己有票的目的自動展開出票節點（不展開說明）。切換時改寫一次，之後各節點仍可手動開關。
+// 「展開」＝精簡的路徑，再讓每個自己有票的目的自動展開出票節點（不展開說明）。
 export function ticketModeState(doc, opts) {
   return { ...minimalState(doc, opts), tkOpen: new Set([...doc.nodes.values()].filter((n) => n.tickets.length > 0).map((n) => n.id)) };
 }
@@ -194,7 +219,7 @@ export function projectsFrom(names) {
 export const pickProject = (list, stored) => (list.includes(stored) ? stored : list[0] ?? "");
 export const projectLabel = (slug) => (slug ? slug[0].toUpperCase() + slug.slice(1) : "");
 
-// localStorage 的收合集合（每個專案各自記）；壞掉就當空。
+// 舊版 localStorage 的收合集合（以專案為 key，oldView 讀）；壞掉就當空。
 export function parseCollapsed(raw) {
   try {
     const o = JSON.parse(raw ?? "{}");
@@ -459,8 +484,8 @@ export function wrapUnits(s) {
   if (open) out.push(open);
   return out;
 }
-// 按鈕文字顯示「現在的狀態」：關／開各一個兩字詞。
-export const viewLabel = (key, on) => W.views[key][on ? "on" : "off"]; // 字在 words.js
+// 按鈕文字顯示「現在的狀態」：開關是關／開各一個詞，範圍是三個詞。
+export const viewLabel = (key, v) => W.views[key][key === "scope" ? v : v ? "on" : "off"]; // 字在 words.js
 
 // 「展開」開＝含票狀態（有票的目的自動列出票），關＝折疊；empty 對應「全樹」。
 export const viewState = (doc, v) => (v.tickets ? ticketModeState(doc, { showEmpty: v.empty }) : minimalState(doc, { showEmpty: v.empty }));

@@ -7,9 +7,8 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 
-const PANEL = path.join(__dirname, '..', 'adapters', 'views', 'herdr', 'mods', 'purpose-tree');
+const { PANEL, main, flat, panel } = require('./panel.cjs');
 const mod = (f) => import(path.join(PANEL, f));
-const main = () => fs.readFileSync(path.join(PANEL, 'main.js'), 'utf8');
 
 const CONFIG = JSON.stringify({
   projects: [
@@ -132,7 +131,7 @@ test('view json: a task may say it is done (struck through, not counted) and whe
   const text = JSON.stringify({ sources: {}, nodes: [{ id: 'a', parent: null, tasks }] });
   const items = new Map(todayFromViews({ shop: text }).items.map((i) => [i.id, i]));
   assert.deepStrictEqual([...items.values()].map((i) => [i.id, i.working, i.done]), [['S-1', true, false], ['S-2', false, false], ['S-3', true, false], ['S-4', false, true]]);
-  const s = scopeDoc(d, { today: '2026-12-22', info: (id) => items.get(id) ?? null, hasCard: () => false, includeFar: false });
+  const s = scopeDoc(d, { today: '2026-12-22', info: (id) => items.get(id) ?? null, hasCard: () => false, scope: 'near' });
   assert.deepStrictEqual(s.nodes.get('a').tickets.map((x) => [x.id, x.done]), [['S-1', false], ['S-2', false], ['S-3', false], ['S-4', true]], 'all four are near');
   assert.strictEqual(dot(s.nodes.get('root')).total, 3);
 });
@@ -154,29 +153,7 @@ test('plugin cards carry fallback names and unplaced; junk in them is dropped', 
   assert.deepStrictEqual([c.fallback, c.unplaced, d.fallback, d.unplaced], [['shop'], 'hide', [], '']);
 });
 
-// The panel's own methods, run outside Herdr: main.js with stand-ins for Herdr's modules. An element remembers its
-// children (`kids`) and the arguments each builder method got (`args`).
-const ELEMENT = `const element = () => { const kids = [], args = {}; const el = new Proxy({}, { get: (_, k) => k === 'kids' ? kids : k === 'args' ? args : typeof k === 'symbol' ? undefined
-  : k === 'when' ? (c, f) => (c && f(el), el) : k === 'child' ? (x) => (kids.push(x), el) : k === 'children' ? (xs) => (kids.push(...xs), el) : (...a) => (args[k] = a, el) }); return el; };\n`;
-const STUB = { View: 'class View {}', theme: 'const theme = () => new Proxy({}, { get: (_, k) => (k === "blocked" ? "#ff0000" : "#101010") });', props: 'const props = () => null;', shared: 'const shared = () => undefined;', spaces: 'const spaces = () => [];' };
-const flat = (el) => [el, ...(el?.kids ?? []).flatMap(flat)];
 const elementIds = (el) => flat(el).map((x) => x?.args?.id?.[0]).filter(Boolean);
-async function panel(docs, cards) {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'purpose-panel-'));
-  for (const f of fs.readdirSync(PANEL)) if (/\.js$|^package\.json$/.test(f)) fs.copyFileSync(path.join(PANEL, f), path.join(dir, f));
-  for (const [, names, from] of main().matchAll(/^import \{([^}]+)\} from "([^."][^"]*)";$/gm)) {
-    const at = path.join(dir, 'node_modules', from);
-    fs.mkdirSync(at, { recursive: true });
-    fs.writeFileSync(path.join(at, 'package.json'), '{"type":"module","main":"index.js"}');
-    fs.writeFileSync(path.join(at, 'index.js'), ELEMENT + names.split(',').map((n) => n.trim()).map((n) => `export ${STUB[n] ?? `const ${n} = () => element();`}`).join('\n'));
-  }
-  const p = new (await import(path.join(dir, 'main.js'))).default();
-  const scroll = () => ({ asked: [], scroll_to_item(i) { this.asked.push(i); } });
-  Object.assign(p, { listScroll: scroll(), looseScroll: scroll(), panel: { tabNames: {}, personalSpaces: [] }, today: { items: [] }, pending: {}, viewCards: [], spaceMap: {}, colorMap: {}, colorKept: {} });
-  return Object.assign(p, { projects: Object.keys(docs), docs: Object.fromEntries(Object.entries(docs).map(([k, d]) => [k, { doc: d }])),
-    views: {}, collapsed: {}, hideEmpty: {}, tkOpen: {}, order: {}, tabs: {}, open: '', cur: '', sel: null, looseSel: null,
-    names: new Map(), todayById: new Map(), openCards: () => cards, inTab: () => true, projFlag: () => true, save() {} });
-}
 const cx = { notify() {} };
 
 // Everything on the panel in the red that means "waits on you": its words, or the id of a colored dot.
@@ -202,7 +179,7 @@ test('panel, red: an overdue task has a red date and nothing else red; its name,
     ['overdue in the list to sort out', null, [], ['1']], // how many are left to sort: red whatever their dates
   ]) {
     const p = await panel({ shop: await doc('shop', task ? { a: [task] } : {}, task ? {} : { unbound: [late] }) }, cards);
-    Object.assign(p, { open: 'shop', cur: 'shop', tkOpen: { shop: new Set(['a']) }, reviewOpen: true });
+    Object.assign(p, { open: 'shop', cur: 'shop', views: { '': { tickets: true, scope: 'near', empty: false, folds: {} } }, reviewOpen: true });
     const got = reds(p), tab = got.filter((x) => /^pt-tab|^(Work|Personal)$/.test(x));
     assert.deepStrictEqual(got.filter((x) => !tab.includes(x)).sort(), [...want].sort(), name);
     assert.strictEqual(tab.length > 0, cards.length > 0, `${name}: the tab`);
@@ -404,4 +381,125 @@ test('panel: a folded purpose or project shows no card number', async () => {
   assert.ok(!shown(), 'the purpose is folded');
   p.open = '';
   assert.ok(!shown(), 'the project is folded');
+});
+
+// ---- answering a card of the view json: the programs are stand-ins, `answer` and `refresh` are what each gives back --
+const DATA = (over) => JSON.stringify({ sources: {}, nodes: [{ id: 'root', purpose: 'p' }], ...over });
+const ASKED = ['D-1', 'D-2'].map((id) => ({ id, rev: 'ab12cd34', node: 'root', question: `${id}?`, options: [{ label: 'Fast', cost: 'x' }, { label: 'Safe', cost: 'y' }] }));
+const RAN = (o, code = 0) => ({ code, stdout: `${JSON.stringify(o)}\n`, stderr: '' });
+async function answering({ record = { repo: '/r', node: '/n', skills: '/s' }, answer, refresh = { code: 0, stdout: '', stderr: '' } }) {
+  const [V, { W }, { OTHER }] = await Promise.all(['view-data.js', 'words.js', 'logic.js'].map((f) => import(path.join(PANEL, f))));
+  const p = await panel({ shop: await doc('shop', {}) }, []);
+  const jobs = [], runs = [], file = { decisions: ASKED, to_take: [] }; // file: what the project's data file says
+  let typed = '';
+  const cx = { notify() {}, spawn: (f) => { jobs.push(f(cx)); } };
+  Object.assign(p, {
+    dir: '/d', input: { value: () => typed, set_value: (s) => { typed = s; }, focus() {} },
+    recordFor: async () => V.recordOf(record && JSON.stringify(record)),
+    load: async () => { p.allCards = p.viewCards = V.cardsFromView(DATA(file), 'shop'); p.taking = V.takingFromView(DATA(file), 'shop'); },
+    runProgram: async ({ args }) => {
+      runs.push(args.includes('--no-fetch') ? 'refresh' : args[1]);
+      return args.includes('--no-fetch') ? refresh : typeof answer === 'function' ? answer(args) : answer;
+    },
+  });
+  await p.load();
+  const card = (id) => p.viewCards.find((c) => c.id === id);
+  return { p, cx, runs, file, W, card, other: (id) => p.pick(card(id), OTHER, -1, cx), type: (s) => { typed = s; }, typed: () => typed, done: () => Promise.all(jobs) };
+}
+
+test('panel, an answer that is not recorded: the card says why, what was typed stays, and it can be sent again', async () => {
+  const s = await answering({ answer: { code: 1, stdout: '', stderr: 'Not recorded: busy\n' } });
+  const { key } = s.card('D-1');
+  s.other('D-1');
+  s.type('my own words');
+  s.p.submitAsk(s.cx);
+  await s.done();
+  assert.strictEqual(s.p.failed[key], s.W.notRecorded('busy'));
+  assert.deepStrictEqual([s.p.asking, s.typed(), s.p.busy], [key, 'my own words', {}]);
+  s.p.submitAsk(s.cx);
+  await s.done();
+  assert.strictEqual(s.runs.filter((x) => x === 'answer').length, 2);
+});
+
+test('panel, no answer in time: the file is written and read again, so a card that was recorded after all goes away', async () => {
+  const s = await answering({ answer: null });
+  s.p.answer(s.card('D-1'), { index: 0 }, s.cx);
+  s.file.decisions = ASKED.slice(1);
+  await s.done();
+  assert.deepStrictEqual(s.runs, ['answer', 'refresh']);
+  assert.strictEqual(s.card('D-1'), undefined);
+});
+
+test('panel, recorded but the data file could not be written again: the card, still there, says that it is recorded', async () => {
+  const s = await answering({ answer: RAN({ state: 'recorded', answer: 'Fast', told: 'sent' }), refresh: { code: 1, stdout: '', stderr: 'disk full\n' } });
+  s.p.answer(s.card('D-1'), { index: 0 }, s.cx);
+  await s.done();
+  assert.strictEqual(s.p.failed[s.card('D-1').key], s.W.notShown('disk full'));
+});
+
+test('panel, something throws on the way: the card and the line can be pressed again', async () => {
+  const s = await answering({ answer: RAN({ state: 'recorded', answer: 'Fast', told: 'sent' }) });
+  s.file.to_take = [{ id: 'D-9', rev: 'ab12cd34', answer: 'Fast', choice: 'A' }];
+  await s.p.load();
+  s.p.load = async () => { throw new Error('folder gone'); };
+  s.p.answer(s.card('D-1'), { index: 0 }, s.cx);
+  s.p.tell(s.p.taking[0], s.cx);
+  await s.done();
+  assert.deepStrictEqual(s.p.busy, {});
+  assert.strictEqual(s.p.failed[s.card('D-1').key], s.W.notShown('folder gone'));
+  s.p.recordFor = async () => { throw new Error('odd'); };
+  s.p.answer(s.card('D-2'), { index: 0 }, s.cx);
+  await assert.rejects(s.done(), /odd/, 'not swallowed: Herdr logs it');
+  assert.deepStrictEqual(s.p.busy, {});
+});
+
+test('panel, pressed twice: one program runs', async () => {
+  const s = await answering({ answer: RAN({ state: 'recorded', answer: 'Fast', told: 'sent' }) });
+  s.p.answer(s.card('D-1'), { index: 0 }, s.cx);
+  s.p.answer(s.card('D-1'), { index: 1 }, s.cx);
+  await s.done();
+  assert.deepStrictEqual(s.runs, ['answer', 'refresh']);
+});
+
+test('panel, "Other…" on two cards: each keeps its own words until it is recorded', async () => {
+  const s = await answering({ answer: () => { s.file.decisions = ASKED.slice(0, 1); return RAN({ state: 'recorded', answer: 'two', told: 'sent' }); } });
+  s.other('D-1'); s.type('one');
+  s.other('D-2');
+  assert.strictEqual(s.typed(), '');
+  s.type('two');
+  s.other('D-1');
+  assert.strictEqual(s.typed(), 'one');
+  s.other('D-2');
+  assert.strictEqual(s.typed(), 'two');
+  s.p.submitAsk(s.cx);
+  await s.done();
+  assert.deepStrictEqual([s.p.asking, s.typed()], [null, '']);
+  s.other('D-1');
+  assert.strictEqual(s.typed(), 'one', 'the other card was recorded; this one is as it was');
+});
+
+test('panel: a record of an earlier version says to run /pt-plant again; with no record, the command to run is shown', async () => {
+  const s = await answering({ record: { repo: '/r', node: '/n' } });
+  s.p.answer(s.card('D-1'), { index: 0 }, s.cx);
+  await s.done();
+  assert.strictEqual(s.p.failed[s.card('D-1').key], s.W.notRecorded(s.W.rerun));
+  assert.deepStrictEqual([s.runs, s.p.hint], [[], '']);
+  const none = await answering({ record: null });
+  none.p.answer(none.card('D-1'), { index: 0 }, none.cx);
+  await none.done();
+  assert.match(none.p.hint, /decide\.cjs answer --id D-1 --choice A/);
+});
+
+test('panel, answered and not taken: at most four lines, and one with something to say is the first', async () => {
+  const s = await answering({ answer: RAN({ told: 'failed', said: 'blocked' }, 1) });
+  s.file.to_take = Array.from({ length: 6 }, (_, i) => ({ id: `D-${i + 1}`, rev: 'ab12cd34', answer: 'Fast', choice: 'A' }));
+  await s.p.load();
+  const rows = () => elementIds({ kids: s.p.takingRows(['shop'], {}) }).filter((id) => id.startsWith('pt-taking-'));
+  const oldest = s.p.taking.find((d) => d.id === 'D-1');
+  assert.strictEqual(rows().length, 4);
+  assert.ok(!rows().includes(`pt-taking-${oldest.key}`), 'control: the oldest has no line');
+  s.p.tell(oldest, s.cx);
+  assert.strictEqual(rows()[0], `pt-taking-${oldest.key}`, 'while it runs');
+  await s.done();
+  assert.deepStrictEqual([rows().length, rows()[0], s.p.said[oldest.key]], [4, `pt-taking-${oldest.key}`, s.W.notTold('blocked')]);
 });

@@ -1,52 +1,14 @@
 'use strict';
 // Run: node --test skills/purpose-decide/tests/decide.test.cjs
-// decide.cjs: make a decision card from the purpose path, record the answer in
-// purpose-tree.decisions.yaml; an answer that cannot be written is parked in an outbox, not lost.
+// decide.cjs: make a decision card from the purpose path, record the answer under it in purpose-tree.work.yaml.
+// An answer is recorded, or the person is told at once that it was not.
 const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('fs');
-const os = require('os');
 const path = require('path');
-const { execFileSync } = require('child_process');
-
-const SK = path.join(__dirname, '..', '..');
-const DECIDE = path.join(SK, 'purpose-decide', 'scripts', 'decide.cjs');
+const { repo, SK, DECIDE, OPTS, CARD } = require('./fakes.cjs');
 const PENDING = path.join(SK, 'purpose-tree', 'scripts', 'pending.cjs');
-const { parseYaml } = require(path.join(SK, 'purpose-tree', 'scripts', 'validate.cjs'));
-
-const TREE = `version: "3.0"
-root:
-  id: root
-  purpose: Work is done well.
-  realized_by:
-    - id: login_works
-      purpose: Users can log in.
-      realized_by:
-        - id: retry_ok
-          purpose: A failed login is retried safely.
-    - id: errors_visible
-      purpose: Errors are seen.
-`;
-const OPTS = [
-  { label: 'Retry only network errors', cost: 'misses server-side flakiness' },
-  { label: 'Retry every error', cost: 'can hide the real failure' },
-];
-const CARD = { node: 'retry_ok', question: 'Which errors does login retry?', options: OPTS };
-
-function repo({ tree = TREE, work } = {}) {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'purpose-decide-'));
-  execFileSync('git', ['init', '-q'], { cwd: dir });
-  if (tree !== null) fs.writeFileSync(path.join(dir, 'purpose-tree.yaml'), tree);
-  if (work !== undefined) fs.writeFileSync(path.join(dir, 'purpose-tree.work.yaml'), work);
-  const file = path.join(dir, 'purpose-tree.decisions.yaml');
-  const outbox = path.join(dir, 'purpose-tree.decisions.outbox.jsonl');
-  const exec = (script, args, input) => {
-    try { return { code: 0, out: execFileSync('node', [script, ...args], { cwd: dir, input: input === undefined ? '' : JSON.stringify(input), stdio: 'pipe' }).toString() }; }
-    catch (e) { return { code: e.status, out: String(e.stdout), err: String(e.stderr) }; }
-  };
-  return { dir, file, outbox, exec, run: (args, input) => exec(DECIDE, args, input),
-    read: () => parseYaml(fs.readFileSync(file, 'utf8')).decisions };
-}
+const { revOf } = require(path.join(SK, 'purpose-tree', 'scripts', 'decisions.cjs'));
 
 test('card: path from the root with each purpose, the question, one cost line per option; recorded as open', () => {
   const r = repo();
@@ -142,9 +104,10 @@ test('answer: records the answer; list has one fewer open decision', () => {
   assert.strictEqual(d.answer, 'Retry only network errors');
   assert.strictEqual(d.choice, 'A');
   assert.match(String(d.answered), /^\d{4}-\d{2}-\d{2}$/);
-  const list = r.run(['list']).out;
-  assert.doesNotMatch(list, /D-1/);
-  assert.match(list, /D-2/);
+  const [open, answered] = r.run(['list']).out.split('Answered, and no agent has taken it yet');
+  assert.doesNotMatch(open, /D-1/);
+  assert.match(open, /D-2/);
+  assert.match(answered, /D-1.*Retry only network errors/);
   assert.strictEqual(r.read()[1].answer, undefined, 'the other card is untouched');
 });
 
@@ -156,7 +119,7 @@ test('answer: free text is accepted instead of a letter', () => {
   assert.strictEqual(r.read()[0].choice, undefined);
 });
 
-test('answer: a card that does not exist, a letter that is not an option, a second answer → exit 1, nothing parked', () => {
+test('answer: a card that does not exist, a letter that is not an option, another answer → exit 1, nothing written', () => {
   const r = repo();
   r.run(['card'], CARD);
   const before = fs.readFileSync(r.file, 'utf8');
@@ -164,7 +127,6 @@ test('answer: a card that does not exist, a letter that is not an option, a seco
     assert.strictEqual(r.run(['answer', ...a]).code, 1, a.join(' '));
   }
   assert.strictEqual(fs.readFileSync(r.file, 'utf8'), before);
-  assert.strictEqual(fs.existsSync(r.outbox), false);
   r.run(['answer', '--id', 'D-1', '--choice', 'A']);
   assert.strictEqual(r.run(['answer', '--id', 'D-1', '--choice', 'B']).code, 1);
   assert.strictEqual(r.read()[0].choice, 'A');
@@ -173,7 +135,7 @@ test('answer: a card that does not exist, a letter that is not an option, a seco
 test('answer with no card file at all → exit 1', () => {
   const r = repo();
   assert.strictEqual(r.run(['answer', '--id', 'D-1', '--choice', 'A']).code, 1);
-  assert.strictEqual(fs.existsSync(r.outbox), false);
+  assert.strictEqual(fs.existsSync(r.file), false);
 });
 
 test('answer: no tree → exit 2; unparseable tree → exit 4', () => {
@@ -181,38 +143,95 @@ test('answer: no tree → exit 2; unparseable tree → exit 4', () => {
   assert.strictEqual(repo({ tree: 'root: [x\n  - : :\n' }).run(['answer', '--id', 'D-1', '--choice', 'A']).code, 4);
 });
 
-test('write-back fails → answer parked in the outbox, list still shows the card; flush records it later', () => {
+const readOnly = (dir, fn) => { fs.chmodSync(dir, 0o555); try { return fn(); } finally { fs.chmodSync(dir, 0o755); } };
+
+test('the answer cannot be written: exit 1, it says so and where; the file is as it was, and the same answer can be given again', { skip: process.getuid?.() === 0 }, () => {
+  const r = repo();
+  r.run(['card'], CARD); r.run(['card'], CARD);
+  const before = fs.readFileSync(r.file, 'utf8');
+  const res = readOnly(r.dir, () => r.run(['answer', '--id', 'D-1', '--choice', 'B']));
+  assert.strictEqual(res.code, 1);
+  assert.match(res.err, /^Not recorded: .*purpose-tree\.work\.yaml/);
+  assert.strictEqual(res.out, '');
+  assert.strictEqual(fs.readFileSync(r.file, 'utf8'), before);
+  assert.deepStrictEqual(fs.readdirSync(r.dir).sort(), ['.git', 'purpose-tree.work.yaml', 'purpose-tree.yaml']);
+  assert.strictEqual(r.run(['answer', '--id', 'D-1', '--choice', 'B']).code, 0);
+  assert.strictEqual(r.read()[0].choice, 'B');
+});
+
+test('a lock a crashed program left: told to try again; one older than 30 seconds is cleared', () => {
   const r = repo();
   r.run(['card'], CARD);
-  fs.mkdirSync(r.file + '.tmp');
-  const res = r.run(['answer', '--id', 'D-1', '--choice', 'B']);
-  assert.strictEqual(res.code, 3);
-  const parked = fs.readFileSync(r.outbox, 'utf8').trim().split('\n').map((l) => JSON.parse(l));
-  assert.strictEqual(parked.length, 1);
-  assert.strictEqual(parked[0].id, 'D-1');
-  assert.strictEqual(parked[0].choice, 'B');
-  assert.strictEqual(r.read()[0].answer, undefined, 'the source has no answer yet');
-  const list = r.run(['list']).out;
-  assert.match(list, /D-1/);
-  assert.match(list, /answer waiting in the outbox/);
-  // still unwritable: flush keeps it
-  assert.strictEqual(r.run(['flush']).code, 3);
-  assert.strictEqual(fs.readFileSync(r.outbox, 'utf8').trim().split('\n').length, 1);
-  fs.rmdirSync(r.file + '.tmp');
-  const f = r.run(['flush']);
-  assert.strictEqual(f.code, 0, f.err);
+  const lock = r.file + '.lock';
+  fs.writeFileSync(lock, 'someone');
+  const res = r.run(['answer', '--id', 'D-1', '--choice', 'A']);
+  assert.strictEqual(res.code, 1);
+  assert.match(res.err, /try again in 30 seconds/);
+  assert.strictEqual(fs.readFileSync(lock, 'utf8'), 'someone', 'a fresh lock is left to its owner');
+  const old = new Date(Date.now() - 31000);
+  fs.utimesSync(lock, old, old);
+  assert.strictEqual(r.run(['answer', '--id', 'D-1', '--choice', 'A']).code, 0);
+  assert.strictEqual(fs.existsSync(lock), false);
+});
+
+test('an answer changes its own card only: intakes, comments and fields this version does not know stay byte for byte', () => {
+  const head = 'intake:\n  - id: g1 # mine\n    chose: "retry_ok"\n    premortem:\n      - "y"\n';
+  const r = repo({ work: head });
+  r.run(['card'], CARD); r.run(['card'], { ...CARD, question: 'Second?' });
+  const text = fs.readFileSync(r.file, 'utf8').replace('    question: "Second?"', '    later_field: "kept" # why\n    question: "Second?"');
+  assert.match(text, /later_field/, 'control: the field is in the file');
+  fs.writeFileSync(r.file, text);
+  assert.strictEqual(r.run(['answer', '--id', 'D-1', '--choice', 'A']).code, 0);
+  assert.strictEqual(r.run(['answer', '--id', 'D-2', '--choice', 'A']).code, 0);
+  const now = fs.readFileSync(r.file, 'utf8');
+  assert.ok(now.startsWith(head));
+  assert.strictEqual(now.replace(/    (answer|choice|answered|to_take): .*\n/g, ''), text);
+});
+
+test('answer --change replaces an answer; without it the first answer stands and is shown', () => {
+  const r = repo();
+  r.run(['card'], CARD);
+  r.run(['answer', '--id', 'D-1', '--choice', 'A']);
+  r.run(['take', '--id', 'D-1']);
+  const no = r.run(['answer', '--id', 'D-1', '--choice', 'B']);
+  assert.strictEqual(no.code, 1);
+  assert.match(no.err, /already answered: .*Retry only network errors.*--change/);
+  assert.strictEqual(r.run(['answer', '--id', 'D-1', '--text', 'neither', '--change']).code, 0);
+  assert.deepStrictEqual([r.read()[0].answer, r.read()[0].choice, r.read()[0].to_take], ['neither', undefined, true], 'the new answer waits to be taken');
+});
+
+test('take: the agent gets the answer once; taking it again says it was taken; an open card cannot be taken', () => {
+  const r = repo();
+  r.run(['card'], CARD);
+  assert.strictEqual(r.run(['take', '--id', 'D-1']).code, 1);
+  r.run(['answer', '--id', 'D-1', '--choice', 'B']);
+  assert.strictEqual(r.read()[0].to_take, true);
+  const first = r.run(['take', '--id', 'D-1']);
+  assert.strictEqual(first.code, 0);
+  assert.match(first.out, /Which errors does login retry\?[\s\S]*Retry every error/);
+  assert.doesNotMatch(first.out, /already taken/);
+  assert.strictEqual(r.read()[0].to_take, undefined);
   assert.strictEqual(r.read()[0].answer, 'Retry every error');
-  assert.strictEqual(fs.existsSync(r.outbox), false);
+  assert.match(r.run(['take', '--id', 'D-1']).out, /already taken/);
   assert.doesNotMatch(r.run(['list']).out, /D-1/);
 });
 
-test('flush: a parked answer for a card that is gone stays parked and exits 1; empty outbox is fine', () => {
+test('answer --take: the agent that heard the answer records and takes it in one go', () => {
   const r = repo();
   r.run(['card'], CARD);
-  assert.strictEqual(r.run(['flush']).code, 0);
-  fs.writeFileSync(r.outbox, JSON.stringify({ id: 'D-7', choice: 'A', on: '2026-12-18' }) + '\n');
-  assert.strictEqual(r.run(['flush']).code, 1);
-  assert.strictEqual(fs.readFileSync(r.outbox, 'utf8').trim().split('\n').length, 1);
+  assert.strictEqual(r.run(['answer', '--id', 'D-1', '--choice', 'A', '--take']).code, 0);
+  assert.deepStrictEqual([r.read()[0].choice, r.read()[0].to_take], ['A', undefined]);
+});
+
+test('--rev: an answer to a card whose text changed is refused; the present one is accepted', () => {
+  const r = repo();
+  r.run(['card'], CARD);
+  const old = revOf(r.read()[0]);
+  fs.writeFileSync(r.file, fs.readFileSync(r.file, 'utf8').replace('can hide the real failure', 'costs a day'));
+  const no = r.run(['answer', '--id', 'D-1', '--choice', 'B', '--rev', old]);
+  assert.strictEqual(no.code, 1);
+  assert.strictEqual(r.read()[0].answer, undefined);
+  assert.strictEqual(r.run(['answer', '--id', 'D-1', '--choice', 'B', '--rev', revOf(r.read()[0])]).code, 0);
 });
 
 test('list: nothing open → says so (positive control: it does list when something is open)', () => {
@@ -231,16 +250,6 @@ test('docs: purpose-decide loads purpose-tree first and handles nobody-to-ask; p
   assert.match(fs.readFileSync(path.join(SK, 'purpose-work', 'SKILL.md'), 'utf8'), /purpose-decide/);
 });
 
-test('a failed write never truncates the decision file (other cards survive)', () => {
-  const r = repo();
-  r.run(['card'], CARD); r.run(['card'], CARD);
-  const before = fs.readFileSync(r.file, 'utf8');
-  fs.mkdirSync(r.file + '.tmp');
-  assert.strictEqual(r.run(['answer', '--id', 'D-2', '--choice', 'A']).code, 3);
-  assert.strictEqual(fs.readFileSync(r.file, 'utf8'), before);
-  assert.strictEqual(fs.readdirSync(r.dir).includes('purpose-tree.decisions.yaml'), true);
-});
-
 test('characters the YAML reader cannot round-trip are rejected (U+2028/2029, control, lone surrogate)', () => {
   const r = repo();
   for (const bad of ['a\u2028b', 'a\u2029b', 'form\ffeed', 'a\u0001b', 'a\ud800b']) {
@@ -251,18 +260,4 @@ test('characters the YAML reader cannot round-trip are rejected (U+2028/2029, co
   r.run(['card'], CARD);
   assert.strictEqual(r.run(['answer', '--id', 'D-1', '--text', 'a\u2028b']).code, 1);
   assert.strictEqual(r.run(['list']).code, 0, 'file still readable');
-});
-
-test('a card with an answer already parked rejects a second answer; flush then clears cleanly', () => {
-  const r = repo();
-  r.run(['card'], CARD);
-  fs.mkdirSync(r.file + '.tmp');
-  assert.strictEqual(r.run(['answer', '--id', 'D-1', '--choice', 'A']).code, 3);
-  const second = r.run(['answer', '--id', 'D-1', '--choice', 'B']);
-  assert.strictEqual(second.code, 1);
-  assert.match(second.err, /flush/);
-  assert.strictEqual(fs.readFileSync(r.outbox, 'utf8').trim().split('\n').length, 1);
-  fs.rmdirSync(r.file + '.tmp');
-  assert.strictEqual(r.run(['flush']).code, 0);
-  assert.strictEqual(r.read()[0].choice, 'A');
 });

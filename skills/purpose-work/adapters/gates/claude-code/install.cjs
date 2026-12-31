@@ -175,4 +175,4 @@ function print(tracker) {
 }
 
 if (require.main === module) print(process.argv[2]);
-module.exports = { plan, check, commandFor, readSettings, render, MATCHER };
+module.exports = { plan, check, commandFor, readSettings, render, words, MATCHER };

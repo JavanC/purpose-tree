@@ -10,14 +10,18 @@
 #   paused_reason: status 為 paused 或 planned 時必填：為什麼，以及怎麼恢復
 #   metrics:       怎麼衡量成效 [{name, source, healthy}]
 #   tests:         葉節點層級的驗證 [測試檔樣式]
-#   health_check:  {command, fails_when} 或 {kind: manual, owner, last_run}。所驗的資料不存在時必須失敗。
+#   health_check:  {command, fails_when} 或 {kind: manual, owner, last_run（日期或 never）, reminded_by}。所驗的資料不存在時必須失敗。
 #
 # 兩棵子樹：in_project（A 樹：skill 在專案裡做什麼）與 self_improvement（B 樹：skill 自己怎麼變好）。
 #
-# 最後更新：2026-12-23
+# 最後更新：2026-12-30
 
 version: "3.0"
 last_synced: 6441a167e75f9ba6a4c594e0caecc79477990ea4
+sync_ignore:
+  - data/
+  - drafts/
+  - examples/demo/
 
 root:
   purpose: >-
@@ -206,8 +210,11 @@ root:
             on: 2026-12-18
           realized_by:
             - "維護者自己的排程（不在這個 repo：定期把樹與每個節點的任務寫成面板讀的資料檔）"
-            - "維護者自己的 herdr 面板（不在這個 repo：縮排樹加狀態圓點）"
+            - skills/purpose-tree/adapters/views/herdr/mods/purpose-tree/
             - skills/purpose-tree/adapters/views/cli/view.cjs
+            - skills/purpose-work/adapters/trackers/
+            - skills/purpose-work/scripts/snapshot.cjs
+            - skills/purpose-plant/scripts/setup.cjs
             - id: work_state_glance
               purpose: 每個目的底下的工作，在進行、卡在等人、還是沒人動，一眼分得出。
               confirmed:
@@ -216,7 +223,7 @@ root:
               status: active
               realized_by:
                 - skills/purpose-tree/adapters/views/cli/view.cjs
-                - "維護者自己的 herdr 面板（不在這個 repo）"
+                - skills/purpose-tree/adapters/views/herdr/mods/purpose-tree/
               tests:
                 - skills/purpose-tree/tests/view.test.cjs
               status_note: >-
@@ -230,7 +237,7 @@ root:
               status: active
               realized_by:
                 - skills/purpose-tree/adapters/views/cli/view.cjs
-                - "維護者自己的 herdr 面板（不在這個 repo）"
+                - skills/purpose-tree/adapters/views/herdr/mods/purpose-tree/
               tests:
                 - skills/purpose-tree/tests/view.test.cjs
               status_note: >-
@@ -243,12 +250,13 @@ root:
               status: active
               realized_by:
                 - skills/purpose-tree/adapters/views/cli/view.cjs
-                - "維護者自己的 herdr 面板（不在這個 repo）"
+                - skills/purpose-tree/adapters/views/herdr/mods/purpose-tree/
               tests:
                 - skills/purpose-tree/tests/view.test.cjs
+                - skills/purpose-tree/tests/manual-check.test.cjs
               status_note: >-
                 測試：ok、failing、false_green、no_check、negative_error、manual_ok、manual_overdue、
-                paused、planned、待驗，每種一個節點，輸出各自可辨；檢查檔裡沒有的 command 檢查是 not_run，不算 ok。
+                manual_never_run、沒寫誰提醒（no_reminder）、paused、planned、待驗，每種一個節點，輸出各自可辨；檢查檔裡沒有的 command 檢查是 not_run，不算 ok。
                 view 不跑檢查，只讀存下來的 review.cjs --run-checks 輸出。
             - id: stale_data_flagged
               purpose: 資料過期或壞掉時明確標出，不冒充最新。工作狀態、工作數、檢查結果都適用。
@@ -258,7 +266,7 @@ root:
               status: active
               realized_by:
                 - skills/purpose-tree/adapters/views/cli/view.cjs
-                - "維護者自己的 herdr 面板（不在這個 repo）"
+                - skills/purpose-tree/adapters/views/herdr/mods/purpose-tree/
               tests:
                 - skills/purpose-tree/tests/view.test.cjs
               status_note: >-
@@ -272,7 +280,7 @@ root:
               status: active
               realized_by:
                 - skills/purpose-tree/adapters/views/cli/view.cjs
-                - "維護者自己的 herdr 面板（不在這個 repo）"
+                - skills/purpose-tree/adapters/views/herdr/mods/purpose-tree/
               tests:
                 - skills/purpose-tree/tests/view.test.cjs
               status_note: >-
@@ -285,14 +293,14 @@ root:
               status: active
               realized_by:
                 - skills/purpose-tree/adapters/views/cli/view.cjs
-                - "維護者自己的 herdr 面板（不在這個 repo）"
+                - skills/purpose-tree/adapters/views/herdr/mods/purpose-tree/
               tests:
                 - skills/purpose-tree/tests/view.test.cjs
               status_note: >-
                 測試：沒有 due 的 idle 任務預設不列、不計數，畫面註明藏了幾張；--all 後列出的項目和計數一致。
           status_note: >-
             2026-12-14 擬的草稿，2026-12-18 v3 改寫字句。
-            維護者自己的 herdr 面板之外，view.cjs 讓沒有 herdr 的人也看得到；別人也能安裝面板。由 6 個子節點驗。
+            herdr 面板之外，view.cjs 讓沒有 herdr 的人也看得到；別人也能安裝面板。由 6 個子節點驗。
 
         - id: work_from_purpose
           purpose: >-
@@ -300,8 +308,7 @@ root:
           confirmed:
             by: "maintainer"
             on: 2026-12-18
-          status: planned
-          paused_reason: 子節點大多還沒實作。其中 intake、done_work_returns 恢復後，本節點改 active。
+          status: active
           status_note: 2026-12-18 v3 新增，等人確認。由子節點驗。
           realized_by:
             - id: intake
@@ -333,6 +340,7 @@ root:
               realized_by:
                 - "維護者自己的開票流程（不在這個 repo：開票預覽要寫「目的：<節點 id>」，沒寫由 PreToolUse hook 擋下）"
                 - skills/purpose-work/adapters/gates/claude-code/gate.cjs
+                - skills/purpose-work/scripts/tasks.cjs
               metrics:
                 - name: binding_rate
                   source: 任務來源近 14 天新建的任務，綁草稿目的也算綁
@@ -346,25 +354,35 @@ root:
               confirmed:
                 by: "maintainer"
                 on: 2026-12-18
-              status: planned
-              paused_reason: 現行實作只在維護者自己的 herdr 面板（不在這個 repo），還沒有進 repo 的實作與測試。實作 PR 合併、測試進 repo 後改 active。
+              status: active
+              realized_by:
+                - skills/purpose-tree/adapters/views/cli/view.cjs
+                - skills/purpose-tree/adapters/views/herdr/mods/purpose-tree/
+              tests:
+                - skills/purpose-tree/tests/view.test.cjs
+                - skills/purpose-tree/tests/herdr-loose.test.cjs
               status_note: >-
                 與 gaps_visible 的分界：gaps_visible 管實作（沒有目的的程式碼路徑、沒有實作的目的），
                 工作（任務、分支）沒綁目的歸本節點；綁草稿目的的工作另列，不算未綁。
-                驗證（預定）：fixture 各 1 張無目的、壞節點、綁草稿、正常 → 前兩張在未綁目的，
-                綁草稿在另一列，正常的不列。
+                測試：無目的、壞節點、綁草稿、正常的任務 → 前兩張列在未綁目的，綁草稿的另列，正常的不列。
             - id: done_work_returns
               purpose: 做完的工作回到目的，成為收工對帳的證據。
               confirmed:
                 by: "maintainer"
                 on: 2026-12-18
-              status: planned
-              paused_reason: 工作紀錄與收工對帳都還沒實作。實作 PR 合併、測試進 repo 後改 active。
+              status: active
+              realized_by:
+                - skills/purpose-work/scripts/tasks.cjs
+                - skills/purpose-reconcile/scripts/done.cjs
+                - skills/purpose-reconcile/SKILL.md
+              tests:
+                - skills/purpose-work/tests/tasks.test.cjs
+                - skills/purpose-reconcile/tests/done.test.cjs
               status_note: >-
                 獨立成節點，不併進 purpose_health_visible：「做完怎麼回到目的」有自己的驗證，
                 「待驗」的顯示歸 purpose_health_visible，兩者不重疊。
-                驗證（預定）：fixture 有一張綁 X 的已完成任務，它的 commit 帶 `Purpose-Task:` trailer，
-                改的檔案不在 X 的 realized_by → 收工對帳的輸出在 X 底下列出這張任務，並提議加入該路徑。
+                測試：綁 X 的任務記為完成後，done.cjs 列出它的節點與帶 `Purpose-Task:` trailer 的 commit；沒有 trailer 的列為 unmatched。
+                commit 改的檔案不在 X 的 realized_by 時提議加入，由收工對帳的 agent 照 SKILL.md 做，沒有自動測試。
             - id: decisions_unblock_work
               purpose: 卡在人的工作，能靠它的目的很快被決定。
               confirmed:
@@ -398,11 +416,17 @@ root:
                   realized_by:
                     - skills/purpose-decide/SKILL.md
                     - skills/purpose-decide/scripts/decide.cjs
+                    - skills/purpose-decide/scripts/notify.cjs
+                    - skills/purpose-decide/scripts/notify-herdr.cjs
+                    - skills/purpose-decide/scripts/remind.cjs
+                    - skills/purpose-tree/scripts/decisions.cjs
                   tests:
                     - skills/purpose-decide/tests/decide.test.cjs
+                    - skills/purpose-decide/tests/notify.test.cjs
+                    - skills/purpose-decide/tests/decide-folders.test.cjs
+                    - skills/purpose-decide/tests/decide-together.test.cjs
                   status_note: >-
-                    2026-12-18 決策來源是 purpose-tree.decisions.yaml（草稿未定的格式，選最小的）。
-                    測試：寫回成功 → 來源有答案、待決清單少一題；寫回失敗 → 答案留在待補送（outbox），清單照舊列出，flush 補送。
+                    卡在 purpose-tree.work.yaml，寫不進就當場說沒記成，不再有 outbox／flush。
                     追問（沒選項的回問）不在這一片：現在只有選項或自由文字的答案。
 
         - id: fits_any_toolset
@@ -473,6 +497,9 @@ root:
             - scripts/privacy-scan.cjs
             - scripts/open-pr.sh
             - scripts/release.sh
+            - scripts/release-verify.sh
+            - .github/workflows/npm-publish.yml
+            - .claude/skills/release/
           tests:
             - scripts/tests/privacy-scan.test.cjs
             - scripts/tests/release.test.cjs

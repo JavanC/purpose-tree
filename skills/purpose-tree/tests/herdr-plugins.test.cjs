@@ -2,7 +2,7 @@
 // Run: node --test skills/purpose-tree/tests/herdr-plugins.test.cjs
 // The herdr panel's extension point. A plugin is another herdr mod: it publishes cards in
 // shared("purpose-tree.cards"), the panel draws them, writes a press to shared("purpose-tree.requests")
-// and wakes the plugin with run("<plugin>.request"). The panel itself runs no command and sends nothing.
+// and wakes the plugin with run("<plugin>.request"). A card of the project's own is recorded by decide.cjs, which the panel runs.
 const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('fs');
@@ -107,18 +107,92 @@ test('view json cards: a button label that is not on the card shows the general 
   assert.match(V.answerHint(c, 'Gone'), /--choice A\|B/, 'unknown label: A|B, not A');
 });
 
-test('purpose-decide cards from the view json use the same card shape; the panel answers them itself (shows the command)', async () => {
+test('purpose-decide cards from the view json use the same card shape; the panel records the answer itself', async () => {
   const V = await mod('view-data.js');
   const text = JSON.stringify({ sources: {}, nodes: [{ id: 'root', purpose: 'p' }, { id: 'a', parent: 'root', purpose: 'q' }],
-    decisions: [{ id: 'D-1', node: 'a', task: 'T-1', question: 'Which way?', asked: '2026-12-20', options: [{ label: 'Fast', cost: 'more bugs' }, { label: 'Safe' }] }] });
+    decisions: [{ id: 'D-1', rev: 'ab12cd34', node: 'a', task: 'T-1', question: 'Which way?', asked: '2026-12-20', options: [{ label: 'Fast', cost: 'more bugs' }, { label: 'Safe' }] }] });
   const [c] = V.cardsFromView(text, 'shop');
   assert.strictEqual(c.plugin, V.VIEW_SRC);
-  assert.strictEqual(c.key, `${V.VIEW_SRC}:shop:D-1`);
+  assert.strictEqual(c.key, `${V.VIEW_SRC}:shop:D-1:ab12cd34`);
   assert.deepStrictEqual([c.id, c.title, c.ticket, c.project, c.reply], ['D-1', 'Which way?', 'T-1', 'shop', true]);
   assert.deepStrictEqual(c.buttons, [{ label: 'Fast', desc: 'more bugs', star: false }, { label: 'Safe', desc: '', star: false }]);
-  assert.strictEqual(c.details.length, 2, 'asked date and purpose path, then how to record the answer');
-  assert.match(c.details[1], /decide\.cjs answer --id D-1/);
+  assert.strictEqual(c.details.length, 1, 'asked date and purpose path');
   assert.match(V.answerHint(c, 'Safe'), /--choice B/);
+});
+
+const NASTY = `'; touch /tmp/x; $(id) \`id\` "`;
+test('the panel answers and tells: only the program /pt-plant recorded, in the folder it recorded, each word its own argument', async () => {
+  const V = await mod('view-data.js');
+  assert.strictEqual(V.recordFile('/home/u', 'shop'), '/home/u/.config/purpose-tree/panel/shop.json');
+  const rec = V.recordOf(JSON.stringify({ repo: '/r', node: '/bin/node', skills: '/s', run: ['evil'] }));
+  assert.deepStrictEqual(rec, { repo: '/r', node: '/bin/node', skills: '/s' });
+  for (const bad of [null, '', '{', '[]', 'null', { repo: '/r', node: '/n' }, { repo: '/r', node: 'node', skills: '/s' }, { repo: 'r', node: '/n', skills: '/s' }]) {
+    assert.strictEqual(V.recordOf(typeof bad === 'object' && bad ? JSON.stringify(bad) : bad), bad === null ? null : false, JSON.stringify(bad)); // null: there is no record
+  }
+  const c = { id: 'D-1', rev: 'ab12cd34', buttons: [{ label: 'Fast' }, { label: NASTY }] };
+  const decide = '/s/purpose-decide/scripts/decide.cjs', named = ['--id', 'D-1', '--rev', 'ab12cd34'];
+  assert.deepStrictEqual(V.answerRun(rec, c, { index: 1 }), { command: '/bin/node', cwd: '/r', args: [decide, 'answer', ...named, '--choice', 'B', '--json'] });
+  assert.deepStrictEqual(V.answerRun(rec, c, { text: NASTY }).args, [decide, 'answer', ...named, '--text', NASTY, '--json']);
+  assert.deepStrictEqual(V.tellRun(rec, c).args, [decide, 'notify', ...named, '--json']);
+  assert.ok(V.refreshRun(rec, { dir: '/d', home: '/home/u', slug: 'shop' }).args.includes('--no-fetch'), 'the tracker is not asked again');
+  // Shown to a person to paste into a shell: nothing in it may run there.
+  const { execFileSync } = require('child_process');
+  const shown = V.answerHint(c, '', NASTY).split('--text ')[1];
+  assert.strictEqual(execFileSync('/bin/sh', ['-c', `printf %s ${shown}`], { encoding: 'utf8' }), NASTY);
+});
+
+test('what decide.cjs said → recorded or not, and one line for the person', async () => {
+  const V = await mod('view-data.js');
+  const { W } = await mod('words.js');
+  const ran = (o, code = 0) => ({ code, stdout: `${JSON.stringify(o)}\n`, stderr: '' });
+  const ok = (told, said = null) => V.answerResult(ran({ id: 'D-1', state: 'recorded', answer: 'Fast', told, said }));
+  assert.deepStrictEqual(ok('sent'), { ok: true, note: W.told, answer: 'Fast' });
+  assert.strictEqual(ok('failed', 'nobody home').note, W.notTold('nobody home'), 'recorded all the same');
+  assert.strictEqual(ok('unsure', 'no answer in 15 seconds').note, W.maybeTold, 'the message may be there');
+  assert.strictEqual(ok('none').note, W.noNotifier);
+  assert.strictEqual(ok(null).note, '', 'the same answer again: nothing was sent');
+  const not = (stderr, code = 1) => V.answerResult({ code, stdout: '', stderr });
+  assert.deepStrictEqual(not('D-1 is already answered: Fast\n'), { ok: false, note: W.notRecorded('D-1 is already answered: Fast') });
+  assert.strictEqual(not('Not recorded: /r/x.yaml (busy)\n').note, W.notRecorded('/r/x.yaml (busy)'), 'the words are not there twice');
+  assert.strictEqual(not('', 7).note, W.notRecorded('exit 7'));
+  assert.deepStrictEqual(V.answerResult(null), { ok: false, note: W.notSure }, 'no answer in time');
+  assert.strictEqual(V.tellResult(ran({ told: 'failed', said: 'blocked' }, 1)), W.notTold('blocked'));
+  assert.strictEqual(V.tellResult(ran({ told: 'none' }, 1)), W.noNotifier);
+  assert.strictEqual(V.tellResult(null), W.maybeTold);
+});
+
+test('the program /pt-plant recorded is not there any more (the skills or the repo were moved): the panel says to run /pt-plant again', async () => {
+  const V = await mod('view-data.js');
+  const { W } = await mod('words.js');
+  // What Node really says when its script is gone.
+  const { spawnSync } = require('child_process');
+  const r = spawnSync(process.execPath, ['/gone/decide.cjs'], { encoding: 'utf8' });
+  const node = { code: r.status, stdout: r.stdout, stderr: r.stderr };
+  const none = { code: -1, stdout: '', stderr: '', error: '`herdr.exec`: cannot run /n: No such file or directory (os error 2)' }; // Node itself, or the repo's folder
+  const denied = '`herdr.exec`: cannot run /n: Permission denied (os error 13)';
+  assert.strictEqual(V.answerResult({ ...none, error: denied }).note, W.notRecorded(denied), 'another reason is shown as it is');
+  for (const x of [node, none]) {
+    assert.deepStrictEqual(V.answerResult(x), { ok: false, note: W.notRecorded(W.rerun) });
+    assert.strictEqual(V.tellResult(x), W.notTold(W.rerun));
+    assert.strictEqual(V.refreshResult(x), W.rerun);
+  }
+  const crash = spawnSync(process.execPath, ['-e', 'throw new TypeError("odd")'], { encoding: 'utf8' });
+  assert.strictEqual(V.refreshResult({ code: crash.status, stdout: '', stderr: crash.stderr }), 'TypeError: odd', 'not the last line, which is Node\'s version');
+  assert.strictEqual(V.refreshResult({ code: 0, stdout: '', stderr: '' }), '');
+  assert.strictEqual(V.refreshResult({ code: 1, stdout: '', stderr: '2026-12-29T01:02:03.004Z /r is not there\n' }), '/r is not there');
+  assert.ok(V.refreshResult(null));
+});
+
+test('answered and not taken: one line each, newest first, a long answer cut; an older data file has none', async () => {
+  const V = await mod('view-data.js');
+  const text = (to_take) => JSON.stringify({ sources: {}, nodes: [{ id: 'root', purpose: 'p' }], to_take });
+  const rows = V.takingFromView(text([{ id: 'D-1', rev: 'a', choice: 'B', answer: 'Safe' }, { id: 'D-2', rev: 'b', answer: 'x'.repeat(60) }]), 'shop');
+  assert.deepStrictEqual(rows.map((d) => [d.key, d.project]), [[V.takingKey('shop', 'D-2', 'b', 'x'.repeat(60)), 'shop'], [V.takingKey('shop', 'D-1', 'a', 'Safe'), 'shop']]);
+  assert.notStrictEqual(V.takingKey('shop', 'D-1', 'a', 'Safe'), V.takingKey('shop', 'D-1', 'a', 'Fast'), 'what was said of one answer is not shown on another');
+  assert.match(rows[1].text, /D-1.*B/);
+  assert.match(rows[0].text, /x{24}…/);
+  assert.deepStrictEqual(V.takingFromView(text(undefined), 'shop'), []);
+  assert.deepStrictEqual(V.takingFromView('{', 'shop'), []);
 });
 
 test('cards hang on tasks by their ticket field first, then by task ids in their words', async () => {
@@ -145,12 +219,14 @@ test('cards hang on tasks by their ticket field first, then by task ids in their
   ]) assert.strictEqual(L.cardTitle({ id: '', title }, 'CB-12', 'Ship it now'), want, title);
 });
 
-test('the panel runs no command of its own and sends nothing: no hc, no terminals, exec only for ls and open', () => {
+test('the panel sends nothing itself: no hc, no terminals; it runs ls, open, and in one place the program /pt-plant recorded', () => {
   const src = fs.readFileSync(path.join(PANEL, 'main.js'), 'utf8');
   const herdrImport = /import \{([^}]*)\} from "herdr"/.exec(src)[1].split(',').map((s) => s.trim());
   for (const name of ['hc', 'terminals', 'agents']) assert.ok(!herdrImport.includes(name), `main.js does not import ${name}`);
   assert.deepStrictEqual([...new Set([...src.matchAll(/\bexec\("([^"]+)"/g)].map((m) => m[1]))].sort(), ['ls', 'open']);
-  assert.strictEqual([...src.matchAll(/\bexec\(/g)].length, [...src.matchAll(/\bexec\("(ls|open)"/g)].length, 'every exec names its program');
+  assert.strictEqual([...src.matchAll(/\bexec\(/g)].length, [...src.matchAll(/\bexec\("(ls|open)"/g)].length + 1, 'every other exec names its program');
+  const given = [...src.matchAll(/\brunProgram\((?!\{)(.*)/g)].map((m) => m[1]);
+  assert.ok(given.length >= 3 && given.every((x) => /^(answerRun|tellRun|refreshRun)\(rec, /.test(x)), 'and that one gets only what these three make from the record');
   for (const f of ['parse.js', 'sources.js', 'filter.js']) {
     assert.ok(!fs.existsSync(path.join(PANEL, f)), `${f} is not in the public panel`);
     assert.ok(!FILES.includes(f), `install.cjs does not copy ${f}`);

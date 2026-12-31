@@ -22,11 +22,12 @@ if (!fs.existsSync(path.join(LIB, 'tree.cjs'))) {
 }
 const { findTree, collectNodes, nodeHistory, pathTokens, resolve, featureAreas, mentions } = require(path.join(LIB, 'tree.cjs'));
 const { parseYaml, validate, REVIEWED_KINDS, REVIEWED_ANSWERS } = require(path.join(LIB, 'validate.cjs'));
+const { manualCheck } = require(path.join(LIB, 'manual.cjs'));
 const { SCHEMA_VERSION } = require(path.join(LIB, 'contract.cjs'));
 const { setField, confirmNodes } = require(path.join(LIB, 'edit.cjs'));
 const { readPending, PENDING_FILE } = require(path.join(LIB, 'pending.cjs'));
 const { inventory, intentDocs, tracked } = require(path.join(LIB, 'inventory.cjs'));
-const { readWork, dropEntries, WORK_FILE } = require(path.join(LIB, 'workfile.cjs'));
+const { readWork, dropEntries, withLock, WORK_FILE } = require(path.join(LIB, 'workfile.cjs'));
 
 function git(args) {
   return execFileSync('git', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: 512 * 1024 * 1024 }).trim();
@@ -89,14 +90,11 @@ function stockOnly(nodes) {
     .map((n) => ({ id: n.id, metrics: n.node.metrics.map((m) => String(m.name)) }));
 }
 
-function checkFacts(id, hc, run) {
+function checkFacts(id, hc, run, active) {
   if (hc.kind === 'manual') {
-    const last = String(hc.last_run || '');
-    const every = Number(hc.every_days) > 0 ? Number(hc.every_days) : 30;
-    const t = Date.parse(last + 'T00:00:00Z');
-    const age = Number.isNaN(t) ? null : Math.floor((Date.now() - t) / 86400000);
-    return { id, kind: 'manual', owner: hc.owner || null, last_run: last || null, every_days: every, days_since_run: age,
-      status: age !== null && age >= 0 && age <= every ? 'manual_ok' : 'manual_overdue' };
+    const m = manualCheck(hc, Date.now());
+    return { id, kind: 'manual', owner: hc.owner || null, last_run: String(hc.last_run || '') || null, ...m,
+      ...(active && !m.reminded_by ? { no_reminder: true } : {}) };
   }
   if (!hc.command) return null;
   const c = { id, kind: 'command', command: String(hc.command) };
@@ -233,12 +231,14 @@ function record(answersPath) {
     const added = validate(parseYaml(text)).errors.filter((e) => !known.has(e));
     if (added.length) fail(`the answers would leave the tree invalid, nothing written:\n${added.join('\n')}`);
     // Before the tree: it throws, with nothing written, on a work file it cannot trim.
-    const work = settled.length ? fs.readFileSync(WORK_FILE, 'utf8') : null;
-    const dropped = settled.length ? dropEntries(WORK_FILE, 'awaiting_check', (w) => settled.includes(String(w.node))) : 0;
-    try { if (text !== before) fs.writeFileSync(tree, text); } catch (e) {
-      if (work !== null) fs.writeFileSync(WORK_FILE, work);
-      throw e;
-    }
+    const writeTree = () => { if (text !== before) fs.writeFileSync(tree, text); };
+    // Under the lock until the tree is written: putting the old text back must not undo another program's write.
+    const dropped = !settled.length ? (writeTree(), 0) : withLock(WORK_FILE, () => {
+      const work = fs.readFileSync(WORK_FILE, 'utf8');
+      const n = dropEntries(WORK_FILE, 'awaiting_check', (w) => settled.includes(String(w.node)));
+      try { writeTree(); } catch (e) { fs.writeFileSync(WORK_FILE, work); throw e; }
+      return n;
+    });
     process.stdout.write(JSON.stringify({ recorded: answers.length, confirmed, ...(settled.length ? { settled: dropped } : {}), tree }) + '\n');
   } catch (e) {
     fail(`${tree}: ${e.message}`);
@@ -353,7 +353,7 @@ function main() {
   for (const n of nodes) {
     const hc = n.node.health_check;
     if (!hc || typeof hc !== 'object') continue;
-    const c = checkFacts(n.id, hc, runChecks);
+    const c = checkFacts(n.id, hc, runChecks, n.node.status !== 'paused' && n.node.status !== 'planned');
     if (c) checks.push(c);
   }
 
@@ -368,8 +368,9 @@ function main() {
     const base = { node, since: w.since === undefined ? null : String(w.since) };
     if (node === null || !byId.has(node)) return { ...base, unknown: true };
     if (!c || c.status === 'no_check') return { ...base, no_check: true };
-    // A manual check counts only if it was run after the work: last_run before `since` says nothing about it.
-    if (c.kind === 'manual' && base.since && String(c.last_run || '') < base.since) return { ...base, kind: 'manual', status: 'manual_before_work', uncleared: true };
+    if (c.status === 'manual_never_run') return { ...base, kind: 'manual', status: c.status, uncleared: true };
+    // A manual check counts only if it was run after the work: a last_run before `since`, or one that is no date, says nothing about it.
+    if (c.kind === 'manual' && (c.days_since_run === null || (base.since && c.last_run < base.since))) return { ...base, kind: 'manual', status: 'manual_before_work', uncleared: true };
     return { ...base, kind: c.kind, status: c.status || 'not_run' };
   };
   let awaiting = null;

@@ -60,7 +60,7 @@ root:
     command: …
     fails_when: …                            # makes the data empty / env like HEALTH_EMPTY=1; without it, no check
     expected: …
-  # or, a check only a human can run:  health_check: {kind: manual, owner, last_run}
+  # or, a check only a human can run:  health_check: {kind: manual, owner, last_run, reminded_by}
   realized_by:
     - scripts/capture.js                     # implementation
     - id: daily_awareness                    # sub-purpose: same node format, recursive
@@ -127,7 +127,8 @@ Two kinds of node, two kinds of authority:
 
 - **No false greens.** A `health_check` must fail when the data it judges does not exist, and must say how to prove it with `fails_when`:
   `review --run-checks` runs the check again with `fails_when` applied, and a check that still exits 0 is a `false_green`. No `fails_when` = no check.
-  Unit tests go in `tests`, not `health_check`. A check only a human can run is `kind: manual` with `owner` and `last_run`.
+  Unit tests go in `tests`, not `health_check`. A check only a human can run is `kind: manual` with `owner`, `last_run` and
+  `reminded_by` (what gets it run). Nobody has run it yet: `last_run: never`, not a made-up date.
 - **No empty husks.** A `paused` or `planned` node must have a `paused_reason`.
 - **No orphans.** Every node except root sits under a parent purpose.
 

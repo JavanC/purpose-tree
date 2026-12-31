@@ -48,6 +48,7 @@
   "decisions": [
     {
       "id": "D-2",
+      "rev": "0f754cd8",
       "node": "root",
       "task": "IS-9",
       "asked": "2026-12-19",
@@ -63,5 +64,6 @@
         }
       ]
     }
-  ]
+  ],
+  "to_take": []
 }

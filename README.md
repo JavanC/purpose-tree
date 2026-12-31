@@ -78,7 +78,7 @@ Tasks stay in the tool you already use. Supported today:
    ```
 
 2. In your project's git repo, open your agent and type `/pt-plant`. It drafts the tree from your code, and you confirm it.
-3. Answer up to three questions: where your tasks live, whether to block new tasks that name no purpose, and whether you want the panel in [Herdr](https://herdr.dev), an app for working with agents. Linear, Asana and GitHub need an API key that may write in your environment; it tells you where to put it if there is none.
+3. Answer up to four questions: where your tasks live, whether to block new tasks that name no purpose, whether an agent that starts should hear of answers nobody has acted on, and whether you want the panel in [Herdr](https://herdr.dev), an app for working with agents. Linear, Asana and GitHub need an API key that may write in your environment; it tells you where to put it if there is none.
 
 It shows every change before making it, then checks each part. Run `/pt-plant` again at any time to set up what is missing; it does not touch the tree.
 
@@ -124,7 +124,7 @@ The six blocks:
 - **`purpose-tree`**: the method itself, how a purpose tree is written, with a validator and `view.cjs`. The other blocks build on it.
 - **`purpose-plant`**: plants the first tree in a project that has none. It asks for the root purpose in an empty project, or drafts a tree from the existing code for you to confirm. Then it sets up the task tool, the gate and the panel you choose. It also rebuilds a tree that no longer parses.
 - **`purpose-work`**: before work starts, maps the idea to a purpose, writes down what it is for, what triggers it and how to verify it, runs a pre-mortem, and ties the tasks to the purpose. The work record is `purpose-tree.work.yaml`.
-- **`purpose-decide`**: when the work waits on your decision, makes a decision card: what to decide, and one line of cost per option. The answer goes in `purpose-tree.decisions.yaml`.
+- **`purpose-decide`**: when the work waits on your decision, makes a decision card: what to decide, and one line of cost per option. Answer in the chat, or on the card in the Herdr panel: the answer goes in `purpose-tree.work.yaml`, and the agents Herdr has open in that repo are told.
 - **`purpose-reconcile`**: at the end of a session, looks at the code that changed, proposes updates to the purposes' implementations, and flags changes that serve no purpose. With nothing to ask it stays quiet and prints a one-line summary; an agent with nobody to ask hands the questions to whoever dispatched it.
 - **`purpose-review`**: reviews the whole tree for gaps, paths that no longer exist, nodes left too long, failing health checks, better ways to realize a purpose, and nodes that should split, merge or grow children. The result is one list, top down, at most 10 items. Promoting drafts, and adding, changing or deleting purposes, happen here too.
 

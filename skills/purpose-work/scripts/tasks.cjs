@@ -12,7 +12,7 @@ const { parseYaml } = require(path.join(lib, 'validate.cjs'));
 const { collectNodes } = require(path.join(lib, 'tree.cjs'));
 const { locate } = require(path.join(lib, 'locate.cjs'));
 const { readPending } = require(path.join(lib, 'pending.cjs'));
-const { readWork, dropEntries, WORK_FILE } = require(path.join(lib, 'workfile.cjs'));
+const { WORK_FILE, parseWork, editLines, appendToSection, dropFrom } = require(path.join(lib, 'workfile.cjs'));
 
 class BadInput extends Error {}
 const q = (s) => JSON.stringify(String(s));
@@ -32,34 +32,21 @@ function checkTarget(chose, ids, { allowDraft }) {
   } else if (!ids.has(chose)) throw new BadInput(`${chose} is not a node id in the tree`);
 }
 
-// Work with LF in memory; write back with the file's own line ending.
-const readText = () => fs.readFileSync(WORK_FILE, 'utf8');
-const eolOf = (t) => (t.includes('\r\n') ? '\r\n' : '\n');
-const lf = (t) => t.replace(/\r\n/g, '\n');
-const writeText = (orig, next) => fs.writeFileSync(WORK_FILE, eolOf(orig) === '\r\n' ? next.replace(/\n/g, '\r\n') : next);
 function reparse(text) {
   try { return parseYaml(text); } catch (e) { throw new BadInput(`${WORK_FILE}: cannot edit this layout (${e.message}); write the sections as plain block lists`); }
 }
 
-function loadWork() {
-  const work = readWork(WORK_FILE);
-  if (!work) throw new BadInput(`${WORK_FILE} does not exist; write an intake first (work.cjs intake)`);
-  return work;
-}
-
-// Append one block (array of lines, first starts with "  - ") to a top-level list section.
-function appendToSection(text, section, block) {
-  const lines = text.split('\n');
-  const re = new RegExp(`^${section}:\\s*(\\[\\])?\\s*(#.*)?$`);
-  const head = lines.findIndex((l) => re.test(l));
-  if (head === -1) return `${text === '' || text.endsWith('\n') ? text : text + '\n'}${section}:\n${block.join('\n')}\n`;
-  let end = head + 1;
-  while (end < lines.length && (lines[end] === '' || /^\s/.test(lines[end]) || /^-\s/.test(lines[end]))) end++;
-  while (end > head + 1 && lines[end - 1] === '') end--;
-  lines[head] = lines[head].replace(/\s*\[\]/, '');
-  lines.splice(end, 0, ...block);
-  const out = lines.join('\n');
-  return out.endsWith('\n') ? out : out + '\n';
+// change(work, text) → { text, said }: the record as it is now, and what it becomes. It all happens under the file's
+// lock, so what was checked is still so when it is written.
+function edit(change) {
+  let said;
+  editLines(WORK_FILE, (text) => {
+    if (text === null) throw new BadInput(`${WORK_FILE} does not exist; write an intake first (work.cjs intake)`);
+    const r = change(parseWork(text), text);
+    said = r.said;
+    return r.text;
+  });
+  return said;
 }
 
 function intakeSpan(lines, id) {
@@ -91,20 +78,19 @@ function addTask(text, id, task) {
 
 function bind(opts, ids) {
   const intakeId = need(opts, 'intake'), task = need(opts, 'task');
-  const work = loadWork();
-  const rec = work.intake.find((r) => String(r.id) === intakeId);
-  if (!rec) throw new BadInput(`no intake ${intakeId} in ${WORK_FILE}`);
-  const holder = work.intake.find((r) => (r.tasks || []).map(String).includes(task));
-  if (holder) throw new BadInput(`task ${task} is already bound (intake ${holder.id})`);
-  if (work.done.some((d) => String(d.task) === task)) throw new BadInput(`task ${task} is already done`);
-  checkTarget(String(rec.chose), ids, { allowDraft: true });
-  const orig = readText();
-  const next = addTask(lf(orig), intakeId, task);
-  const back = reparse(next);
-  const got = back.intake.find((r) => String(r.id) === intakeId);
-  if (!got || !(got.tasks || []).map(String).includes(task)) throw new BadInput(`${WORK_FILE}: cannot add a task to this layout; write intake as a plain block list`);
-  writeText(orig, next);
-  return `purpose-work: ${task} bound to ${rec.chose} (intake ${intakeId})`;
+  return edit((work, text) => {
+    const rec = work.intake.find((r) => String(r.id) === intakeId);
+    if (!rec) throw new BadInput(`no intake ${intakeId} in ${WORK_FILE}`);
+    const holder = work.intake.find((r) => (r.tasks || []).map(String).includes(task));
+    if (holder) throw new BadInput(`task ${task} is already bound (intake ${holder.id})`);
+    if (work.done.some((d) => String(d.task) === task)) throw new BadInput(`task ${task} is already done`);
+    checkTarget(String(rec.chose), ids, { allowDraft: true });
+    const next = addTask(text, intakeId, task);
+    const back = reparse(next);
+    const got = back.intake.find((r) => String(r.id) === intakeId);
+    if (!got || !(got.tasks || []).map(String).includes(task)) throw new BadInput(`${WORK_FILE}: cannot add a task to this layout; write intake as a plain block list`);
+    return { text: next, said: `purpose-work: ${task} bound to ${rec.chose} (intake ${intakeId})` };
+  });
 }
 
 function rebind(opts, ids) {
@@ -112,49 +98,47 @@ function rebind(opts, ids) {
   if (from === to) throw new BadInput('--from and --to are the same');
   if (to.startsWith('draft:')) throw new BadInput(`--to ${to}: rebind targets a node in the tree`);
   checkTarget(to, ids, { allowDraft: false });
-  const work = loadWork();
-  const hit = work.intake.filter((r) => String(r.chose) === from).map((r) => String(r.id));
-  if (!hit.length) throw new BadInput(`no intake in ${WORK_FILE} has chose: ${from}`);
-  const orig = readText();
-  const lines = lf(orig).split('\n');
-  for (const id of hit) {
-    const { start, end, key } = intakeSpan(lines, id);
-    const re = new RegExp(`^${key}chose:\\s*["']?${from.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}["']?(\\s*#.*)?$`);
-    const i = lines.findIndex((l, n) => n > start && n < end && re.test(l));
-    if (i === -1) throw new BadInput(`${WORK_FILE}: cannot find the chose line of intake ${id}`);
-    lines[i] = `${key}chose: ${q(to)}${(lines[i].match(re)[1] || '')}`;
-  }
-  const next = lines.join('\n');
-  const back = reparse(next);
-  if (back.intake.some((r) => String(r.chose) === from) || back.intake.filter((r) => String(r.chose) === to).length < hit.length) throw new BadInput(`${WORK_FILE}: rebind did not apply cleanly`);
-  writeText(orig, next);
-  return `purpose-work: rebound ${from} -> ${to} (intake ${hit.join(', ')})`;
+  return edit((work, text) => {
+    const hit = work.intake.filter((r) => String(r.chose) === from).map((r) => String(r.id));
+    if (!hit.length) throw new BadInput(`no intake in ${WORK_FILE} has chose: ${from}`);
+    const lines = text.split('\n');
+    for (const id of hit) {
+      const { start, end, key } = intakeSpan(lines, id);
+      const re = new RegExp(`^${key}chose:\\s*["']?${from.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}["']?(\\s*#.*)?$`);
+      const i = lines.findIndex((l, n) => n > start && n < end && re.test(l));
+      if (i === -1) throw new BadInput(`${WORK_FILE}: cannot find the chose line of intake ${id}`);
+      lines[i] = `${key}chose: ${q(to)}${(lines[i].match(re)[1] || '')}`;
+    }
+    const next = lines.join('\n');
+    const back = reparse(next);
+    if (back.intake.some((r) => String(r.chose) === from) || back.intake.filter((r) => String(r.chose) === to).length < hit.length) throw new BadInput(`${WORK_FILE}: rebind did not apply cleanly`);
+    return { text: next, said: `purpose-work: rebound ${from} -> ${to} (intake ${hit.join(', ')})` };
+  });
 }
 
 function done(opts, ids) {
   const task = need(opts, 'task');
   const on = opts.on === undefined ? today() : opts.on;
   if (!/^\d{4}-\d{2}-\d{2}$/.test(on) || Number.isNaN(Date.parse(on)) || new Date(`${on}T00:00:00Z`).toISOString().slice(0, 10) !== on) throw new BadInput(`--on must be YYYY-MM-DD, got ${on}`);
-  const work = loadWork();
-  const rec = work.intake.find((r) => (r.tasks || []).map(String).includes(task));
-  if (!rec) throw new BadInput(`task ${task} is not bound to any intake; bind it first`);
-  if (work.done.some((d) => String(d.task) === task)) throw new BadInput(`task ${task} is already done`);
-  const node = String(rec.chose);
-  if (node.startsWith('draft:')) throw new BadInput(`task ${task} is bound to ${node}, which is not in the tree yet; rebind it to a node first (tasks.cjs rebind --from ${node} --to <node>)`);
-  checkTarget(node, ids, { allowDraft: false });
-  const orig = readText();
-  let text = lf(orig);
-  const mine = work.awaiting_check.filter((w) => String(w.node) === node);
-  const isDate = (v) => /^\d{4}-\d{2}-\d{2}$/.test(String(v));
-  const held = mine.filter((w) => isDate(w.since)).map((w) => String(w.since)).sort().pop() || '';
-  const keep = held >= on; // a later (or equal) since already in the file stays; it is the stricter one
-  text = appendToSection(text, 'done', [`  - task: ${q(task)}`, `    node: ${q(node)}`, `    on: ${on}`]);
-  if (!keep) text = appendToSection(text, 'awaiting_check', [`  - node: ${q(node)}`, `    since: ${on}`]);
-  const back = reparse(text);
-  if (!(back.done || []).some((d) => String(d.task) === task) || (!keep && !(back.awaiting_check || []).some((w) => String(w.node) === node))) throw new BadInput(`${WORK_FILE}: cannot append to this layout; write done and awaiting_check as plain block lists`);
-  writeText(orig, text);
-  if (!keep) dropEntries(WORK_FILE, 'awaiting_check', (w) => String(w.node) === node && (!isDate(w.since) || String(w.since) < on));
-  return `purpose-work: ${task} done -> ${node}, awaiting_check since ${keep ? held : on} (${WORK_FILE})`;
+  return edit((work, now) => {
+    const rec = work.intake.find((r) => (r.tasks || []).map(String).includes(task));
+    if (!rec) throw new BadInput(`task ${task} is not bound to any intake; bind it first`);
+    if (work.done.some((d) => String(d.task) === task)) throw new BadInput(`task ${task} is already done`);
+    const node = String(rec.chose);
+    if (node.startsWith('draft:')) throw new BadInput(`task ${task} is bound to ${node}, which is not in the tree yet; rebind it to a node first (tasks.cjs rebind --from ${node} --to <node>)`);
+    checkTarget(node, ids, { allowDraft: false });
+    let text = now;
+    const mine = work.awaiting_check.filter((w) => String(w.node) === node);
+    const isDate = (v) => /^\d{4}-\d{2}-\d{2}$/.test(String(v));
+    const held = mine.filter((w) => isDate(w.since)).map((w) => String(w.since)).sort().pop() || '';
+    const keep = held >= on; // a later (or equal) since already in the file stays; it is the stricter one
+    text = appendToSection(text, 'done', [`  - task: ${q(task)}`, `    node: ${q(node)}`, `    on: ${on}`]);
+    if (!keep) text = appendToSection(text, 'awaiting_check', [`  - node: ${q(node)}`, `    since: ${on}`]);
+    const back = reparse(text);
+    if (!(back.done || []).some((d) => String(d.task) === task) || (!keep && !(back.awaiting_check || []).some((w) => String(w.node) === node))) throw new BadInput(`${WORK_FILE}: cannot append to this layout; write done and awaiting_check as plain block lists`);
+    if (!keep) text = dropFrom(text, 'awaiting_check', (w) => String(w.node) === node && (!isDate(w.since) || String(w.since) < on)).text;
+    return { text, said: `purpose-work: ${task} done -> ${node}, awaiting_check since ${keep ? held : on} (${WORK_FILE})` };
+  });
 }
 
 function need(opts, k) {

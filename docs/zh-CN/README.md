@@ -78,7 +78,7 @@ AI agent 帮你做了很多事，也带来新的麻烦：
    ```
 
 2. 在项目的 git repo 里打开 agent，输入 `/pt-plant`。它从你的代码拟一棵树，由你确认。
-3. 回答最多三题：任务放哪里、要不要拦下没写目的的新任务、要不要装 [Herdr](https://herdr.dev)（和 agent 一起工作的 app）里的面板。Linear、Asana 和 GitHub 需要环境变量里有可写入的 API key，没有的话它会告诉你配置在哪里。
+3. 回答最多四题：任务放哪里、要不要拦下没写目的的新任务、要不要在 agent 开工时提醒还没接手的答案、要不要装 [Herdr](https://herdr.dev)（和 agent 一起工作的 app）里的面板。Linear、Asana 和 GitHub 需要环境变量里有可写入的 API key，没有的话它会告诉你配置在哪里。
 
 动手前会先列出每一项改动给你看，做完逐项检查。之后随时可以再输入一次 `/pt-plant` 补配置，不会动到树。
 
@@ -124,7 +124,7 @@ grep version: ~/.claude/skills/purpose-tree/SKILL.md       # 你装的版本；�
 - **`purpose-tree`**：方法本身，规定目的树怎么写，附 validator 和 `view.cjs`。其他积木都建立在它之上。
 - **`purpose-plant`**：为还没有目的树的项目种第一棵树。空项目先问根目的；已有项目从代码拟一棵草稿树，等你确认。接着按你的选择配置任务工具、开票检查和面板。树坏到无法解析时，也用它重建。
 - **`purpose-work`**：动手前把想法对到目的，写下它为了什么、靠什么触发、怎么验证，做 pre-mortem，再把任务绑上去。工作记录存在 `purpose-tree.work.yaml`。
-- **`purpose-decide`**：工作卡在需要你决定时，生成一张决策卡：要决定什么、每个选项的代价各一行。答案记录到 `purpose-tree.decisions.yaml`。
+- **`purpose-decide`**：工作卡在需要你决定时，生成一张决策卡：要决定什么、每个选项的代价各一行。在对话里回答，或直接按 Herdr 面板上的卡：答案记录到 `purpose-tree.work.yaml`，并通知 Herdr 里开在这个 repo 的 agent。
 - **`purpose-reconcile`**：收尾时看本次改了哪些代码，提议更新目的的实现，也标出不服务任何目的的改动。没事要问就不出声，只输出一行摘要；无人可问的 agent 会把问题交给派工的人。
 - **`purpose-review`**：审查整棵树，找出缺口、已经不存在的路径、太久没更新的节点、没通过的 health check、更好的做法，以及该拆、该并、该长出子目的的节点。结果是一份从上往下、最多 10 项的清单。草稿转正，以及新增、修改、删除目的，也都在这里做。
 

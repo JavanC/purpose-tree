@@ -10,10 +10,10 @@ The picture shows made-up projects. The trees come from the [Purpose Tree](https
 
 One tab of the side panel, next to Files and Changes, made for a width of about 350px. The background is the theme's `chrome`, corners 10px. Top to bottom:
 
-- **Bar**, 40px. Left: two tabs, Work and Personal, 26px high, 12.5px text, each followed by its number of open tasks in 11px `dim`. The open tab has the `selected` background. Right: three switches, 24px high, 11.5px `dim` text on `hover`; each shows its present state: Fold or Open, Near or All, Lean or Full.
+- **Bar**, 40px. Left: two tabs, Work and Personal, 26px high, 12.5px text, each followed by its number of open tasks in 11px `dim`. The open tab has the `selected` background. Right: three switches, 24px high, 11.5px `dim` text on `hover`; each shows its present state: Fold or Open; Today, Near or All; Lean or Full.
 - **Projects**, scrolling. One row each, 28px, name in 13.5px semibold. At most one is open, and its tree goes down from its row.
   - **Purpose**: a 24px row with its id in 12.5px. The selected one and those above it also show their sentence, 12px `muted`.
-  - **Dot**, in a 22px column: a 16px disc in the project's color with the number of open tasks below it, white 9.5px semibold. A purpose with no tasks has a 6px `dim` dot and a `muted` name. A planned one has a dashed `muted` ring, a paused one a `#6b7280` disc; both carry a small tag.
+  - **Dot**, in a 22px column: a 16px disc in the project's color with the number of open tasks below it, white 9.5px semibold. A purpose with no tasks has a 6px `dim` dot and a `muted` name. A planned one has a dashed `muted` ring, a paused one a `#6b7280` disc; both carry a small tag. So does one whose manual check was never run, is overdue or names no reminder.
   - **Lines**, 2px in the project's color, each level 22px further in, the last corner rounded 6px.
   - **Task**: a 6px dot, then id and title in 12px on 17px lines, three at most; at the end its due date in 10px, or a 9px link mark when it has a link and no date. Overdue is `foreground` with only the date in `blocked` (red), due today `foreground`, the next working day `#a6e3a1`, the one after `#3fa55b`, later `#7f849c`. A finished one is struck through.
   - **Decision card**, under the selected task: the panel's background mixed with 20% red, corners 8px. The question in 12.5px semibold, one button per answer that says what it leads to, then Other… on the left and Details on the right.
@@ -34,9 +34,10 @@ A project's color is the one its space has in the Spaces sidebar. One with no sp
 - **Click a purpose**: selects the first red task under it, else the first active one, else the purpose. Again: clears it. Its dot folds the branch.
 - **Click a task**: selects it and shows its cards. Its date, or the link mark, opens the link in the browser.
 - **With a selection**, white marks run along the lines from the root to it, 80ms a step. Click an empty place to clear it.
-- **Click an answer**: the panel changes nothing. A line at the bottom shows the command that records that answer. Other… opens a text field; Enter does the same with your words.
+- **Click an answer**: it is recorded in the project's repo, the agents there are told, and the card goes away. When that fails the card stays, with the reason in `blocked`. Other… opens a text field; Enter does the same with your words. For a project `/pt-plant` did not connect, a line at the bottom shows the command that records the answer, and nothing is changed.
+- **Answered, not taken yet**: one line per card at the bottom, 11px `muted`, four at most, until an agent takes the answer. A click tells the agents again.
 - **Drag a project's row** (more than 4px) to reorder the tab: it turns half transparent and a 2px `accent` line shows where it goes.
-- **Switches**, kept per project: Fold or Open the tasks of every purpose; Near shows what is overdue, due within two working days, active or waiting, All the rest too; Lean leaves out purposes with no tasks.
+- **Switches**, one setting for both tabs and all projects, kept per Herdr space with the purposes folded there: Fold or Open the tasks of every purpose; one button goes Today, Near, All, and starts at Near: Near shows what is overdue, due within two working days, active, waiting or finished today, Today the same with due dates only up to today, All every task; Lean leaves out purposes with no tasks.
 - The panel redraws when a data file changes. A file that breaks keeps its last good tree, with a line that says so.
 - Keys: none of its own. The command palette has **Purpose tree**, which brings the panel to the front.
 
@@ -52,8 +53,8 @@ A project's color is the one its space has in the Spaces sidebar. One with no sp
   The skill's `install.cjs` does that, and `/pt-plant` runs it for you.
 - Props: `lang` (`en`, or `zh-TW`) and `dir` (another data folder). The others in the code are for taking pictures.
 - From `herdr`: `View`, `theme`, `props`, `home`, `appHome`, `readTextFile`, `watchFolder`, `exec`, `spaces`, `shared` and `setShared` (the sidebar's `space.colors`; the cards of other mods), `run` (wakes the mod whose card was pressed). `localStorage` keeps what is open, the order and the colors.
-- **Programs it runs**: `ls`, to list its data folder, and `open`, with a task's `https` link when you click it. Nothing else, and it uses no network itself.
-- **Files it reads outside its own folder**: `~/.config/herdr-app/purpose-tree/*.json`, one per project, written by the skill's `view.cjs --json --all`, and `projects.json` there (tabs, colors, names; optional). When another mod gives a card with links to files, it reads the file you click. It writes no file.
+- **Programs it runs**: `ls`, to list its data folder, and `open`, with a task's `https` link when you click it. When you answer a card or click an answered one: `node` with two scripts of the skill, `decide.cjs` (records the answer in the repo, then runs the program you set in `~/.config/purpose-tree/notify.json`) and `refresh.cjs` (writes the data file again). The paths come from the file `/pt-plant` wrote in your home folder, never from the data. Nothing else; no shell, and it uses no network itself.
+- **Files it reads outside its own folder**: `~/.config/herdr-app/purpose-tree/*.json`, one per project, written by the skill's `view.cjs --json --all`, and `projects.json` there (tabs, colors, names; optional). `~/.config/purpose-tree/panel/<project>.json`, when you answer: where the repo and the skill are. When another mod gives a card with links to files, it reads the file you click. It writes no file.
 - Art: its two icons, and Herdr's own `mods/workspace-chrome/spinner.svg` for the ring of a task.
 
 ## Watch out
@@ -72,6 +73,6 @@ A project's color is the one its space has in the Spaces sidebar. One with no sp
 - `herdr-app check mods/purpose-tree` reports no problem.
 - With no data folder, the panel shows the three lines of the empty state, with the install command and `/pt-plant`. When a first file is written there, its project appears within 10 seconds, with no restart.
 - With the demo data (`install.cjs --demo en`), Work shows Cabin in red, and one click on its name selects `CB-14` and shows its card with two answers.
-- A click on an answer shows a command and changes no file.
-- Fold, Near and Lean each change the open project only, and are the same after a restart.
+- With the demo data, a click on an answer shows a command and changes no file. In a project `/pt-plant` connected, it writes the answer to `purpose-tree.work.yaml`, and the card becomes a line at the bottom.
+- Fold, Near and Lean say the same in the other tab and in every project, and the trees match them. Another space keeps its own. All are the same after a restart.
 - With one data file cut in half, that project says so and the others still draw.

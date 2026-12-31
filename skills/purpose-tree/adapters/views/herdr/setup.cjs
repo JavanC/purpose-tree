@@ -3,13 +3,15 @@
 // every 15 minutes. On macOS the job is a LaunchAgent of its own; elsewhere the caller gives the human the
 // cron line. planPanel() and planFeed() read only. Zero dependencies.
 // A record in ~/.config/purpose-tree/panel/<name>.json says which repo a data file belongs to, so a file
-// another program writes, or another repo's, is never replaced.
+// another program writes, or another repo's, is never replaced. It also says where the skills are: that is how the
+// panel finds the program that records an answer, without believing a data file about what to run.
 const fs = require('fs');
 const path = require('path');
 const { spawnSync } = require('child_process');
 const { createHash } = require('crypto');
 const { FILES, FROM, MOD, isOurs, addToLayout, findPanel, planLayout, shownLayout, copyMod } = require('./install.cjs');
 
+const SKILLS = path.join(__dirname, '..', '..', '..', '..');
 const EVERY_MINUTES = 15;
 const DAY = 24 * 60 * 60 * 1000;
 const appOf = (env) => env.HERDR_APP_HOME || path.join(env.HOME, '.config', 'herdr-app');
@@ -134,7 +136,7 @@ function planFeed({ root, env, name, nodes, platform = process.platform }) {
   if (!owner && fs.existsSync(out)) return { state: 'blocked', name: n, out, why: `${out} is there and was not written by this setup. If something else keeps it fresh, nothing is left to do; else move it away, or pass --name <other name>` };
   const node = nodeFor(env, owner === root && known.node);
   const args = [loginShell(env), '-lc', 'exec "$0" "$@"', node, path.join(__dirname, 'refresh.cjs'), '--repo', root, '--out', out, '--tasks', tasks];
-  const base = { name: n, out, record, args, root, node, mine: owner === root };
+  const base = { name: n, out, record, args, root, node, mine: owner === root, recorded: owner === root && known.skills === SKILLS };
   // cron reads a bare % as the end of the command, inside quotes too.
   if (platform !== 'darwin') return { ...base, state: 'manual', cron: `*/${EVERY_MINUTES} * * * * ${args.map(quote).join(' ').replace(/%/g, '\\%')}` };
   const label = `${MOD}.${n}`;
@@ -144,7 +146,8 @@ function planFeed({ root, env, name, nodes, platform = process.platform }) {
   const old = fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : null;
   if (old !== null && old !== text && !(owner === root && known.job === hash(old))) return { ...base, state: 'blocked', why: `${file} is there and is not the job this setup wrote, or was changed since; it was left as it is. Move it away, or pass --name <other name>` };
   const loaded = spawnSync('launchctl', ['print', target], { env, stdio: 'ignore' }).status === 0;
-  return { ...base, state: old === text && loaded && fs.existsSync(out) ? 'already' : 'change', label, file, text, old, loaded, target };
+  const kept = old === text && loaded && fs.existsSync(out); // the job is as it should be
+  return { ...base, state: kept && base.recorded ? 'already' : 'change', kept, label, file, text, old, loaded, target };
 }
 
 // One run with the bare environment a background job gets, not this shell's: it shows whether the job sees the key.
@@ -158,8 +161,8 @@ function runOnce(p, env) {
 function applyFeed(p, env) {
   fs.mkdirSync(path.dirname(p.out), { recursive: true });
   fs.mkdirSync(path.dirname(p.record), { recursive: true });
-  const done = () => { fs.writeFileSync(p.record, JSON.stringify({ repo: p.root, node: p.node, ...(p.text ? { job: hash(p.text) } : {}) }) + '\n'); return { ok: true }; };
-  if (p.state === 'manual') return done();
+  const done = () => { fs.writeFileSync(p.record, JSON.stringify({ repo: p.root, node: p.node, skills: SKILLS, ...(p.text ? { job: hash(p.text) } : {}) }) + '\n'); return { ok: true }; };
+  if (p.state === 'manual' || p.kept) return done();
   const ctl = (...a) => spawnSync('launchctl', a, { env, encoding: 'utf8' });
   const load = () => {
     let r;
@@ -181,4 +184,4 @@ function applyFeed(p, env) {
   return { ok: false, said: `launchctl could not load the job (exit ${r.status}${r.stderr ? `: ${r.stderr.trim().split('\n')[0]}` : ''})` };
 }
 
-module.exports = { planPanel, applyPanel, planFeed, applyFeed, runOnce, validName, profileFor, EVERY_MINUTES };
+module.exports = { planPanel, applyPanel, planFeed, applyFeed, runOnce, nodeFor, validName, profileFor, EVERY_MINUTES };

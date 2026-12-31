@@ -12,12 +12,16 @@ an English and a Chinese version, listed below. If you cannot tell which one the
 |---|---|---|
 | **Work**, **Personal** | **工作**, **個人** | The two tabs. `projects.json` can rename them. |
 | **Fold** / **Open** | **折疊** / **展開** | First button: are tasks listed. |
-| **Near** / **All** | **近期** / **全期** | Second button: which tasks are listed. |
+| **Today** / **Near** / **All** | **今日** / **近期** / **全期** | Second button: which tasks are listed. |
 | **Lean** / **Full** | **分枝** / **全樹** | Third button: which purposes are listed. |
 | **Paused**, **Planned** | **暫停**, **計畫** | Tag after a purpose. |
+| **Never run**, **Check overdue**, **No reminder** | **從沒跑過**, **檢查逾期**, **沒寫誰提醒** | Tag after a purpose or a project's name ([below](#what-do-the-tags-about-a-check-mean)). |
 | **Other…**, **Details** | **其他…**, **細節** | On a decision card. |
 | **Other thoughts, Enter to send** | **其他想法，Enter 送出** | In the text box that **Other…** opens. |
-| **Record the answer: …** | **記下答案：…** | The command that records the answer. |
+| **Record the answer: …** | **記下答案：…** | The command that records the answer, when the panel cannot do it itself. |
+| **… answered: …, waiting for an agent to take it** | **… 已答：…，等接手** | A line near the bottom: a card you answered, until an agent takes the answer. |
+| **Tell the agent again** | **再通知一次** | At the end of that line. |
+| **… more waiting to be taken** | **還有 … 題等接手** | Under those lines, when there are more than four. |
 | **asked …**, **purpose: …** | **… 提問**, **目的：…** | In **Details**: the date, and the path of purposes. |
 | **Cards not tied to a purpose** | **沒掛到目的的卡** | List at the bottom. |
 | **No project** | **沒寫專案** | In that list: cards that name no project. |
@@ -52,11 +56,11 @@ an English and a Chinese version, listed below. If you cannot tell which one the
 
 | On the panel | Meaning |
 |---|---|
-| Number in a project's or purpose's dot | Open tasks listed there and below. With **Near** on, later tasks are not counted. |
-| Grey number after a tab's name | Open tasks listed in all projects of the tab. No number means 0. It changes with **Near / All**. |
+| Number in a project's or purpose's dot | Open tasks listed there and below. With **Near** or **Today** on, the tasks it hides are not counted. |
+| Grey number after a tab's name | Open tasks listed in all projects of the tab. No number means 0. It changes with **Today / Near / All**. |
 | Turning ring around a dot | Someone is working on a task there or below. |
 | Ring in place of a task's dot | Someone is working on this task. A red ring: it waits for an answer too. |
-| Small dot in the project's color, no number | A project with no open task listed. With **Near** on, there may still be later ones. |
+| Small dot in the project's color, no number | A project with no open task listed. With **Near** or **Today** on, there may still be later ones. |
 | Small grey dot | On a purpose: no open task is listed here or below. On a project: its file cannot be read, or its top purpose is paused. |
 | Grey dot with a number | A **Paused** purpose that still has open tasks. Its ring is grey too. |
 | Dashed circle | A **Planned** purpose: not started. A number in it counts its open tasks. |
@@ -65,19 +69,20 @@ A task counts as worked on when its state is `active`, unless the data says othe
 
 ## What do the three buttons do? Where did my tasks go?
 
-**The word on a button is how it is now**; pressing it switches to the other word. The buttons change the open project
-only, and each project remembers its own. They start as **Fold**, **Near**, **Lean**. They are not there when no project is open or its data cannot be read.
+**The word on a button is how it is now**; pressing it switches to the next word (the second button goes **Today**, **Near**, **All**, and back). The buttons change every project
+in both tabs, and each Herdr space remembers its own, with the purposes you folded there. They start as **Fold**, **Near**, **Lean**. They are not there when no project is open or its data cannot be read.
 
 | It says | What the panel shows now |
 |---|---|
 | **Fold** | Purposes without their tasks. Only the purpose that is selected, or whose task is selected, lists them. |
 | **Open** | Tasks under every purpose that has some. |
 | **Near** | Only tasks that are overdue, due today or within the next two working days, started, waiting for an answer, or finished today. Others, also those with no date, are hidden and not counted. |
+| **Today** | As **Near**, but of the dated tasks only those that are overdue or due today. |
 | **All** | Every task. |
 | **Lean** | Only purposes with open tasks listed, and the ones above them. |
 | **Full** | The whole tree, with purposes that have no tasks. |
 
-A missing task is most often hidden by **Near** (press it, it becomes **All**) or by **Fold** (it becomes **Open**).
+A missing task is most often hidden by **Near** or **Today** (press until it says **All**) or by **Fold** (it becomes **Open**).
 With **Lean** on, the first click on the dot of a purpose lists the hidden ones under it; the next one folds. For the first level, press it: **Full**.
 
 ## What do the colors of task names and dates mean?
@@ -110,6 +115,19 @@ A very long number in a task's id is shortened to its last digits.
 | White dashes moving along the lines | The path from the project down to what is selected. Each purpose on it shows its description. |
 | Grey line above the tree, or under a project's name | A message ([below](#messages)). |
 
+## What do the tags about a check mean?
+
+Some purposes have a check that only a person can run. A tag says what is left to do about it.
+
+| Tag | Meaning |
+|---|---|
+| **Never run** | Nobody has run the check yet. |
+| **Check overdue** | It was last run longer ago than the tree allows. |
+| **No reminder** | The tree does not say what gets the check run (`reminded_by`). |
+
+No tag does not mean that all is well: the panel does not show the checks a machine runs. Those are in the terminal view.
+With **Lean** on, a purpose with no open task is not listed, and neither is its tag.
+
 ## Why does a project have this color?
 
 The color of the dot and the lines says which project it is, not how it is doing. A project with a space of the same
@@ -118,18 +136,25 @@ or else a color by the sidebar's rule for a new space (the least used among the 
 
 ## Decision cards: what happens when I press an option?
 
-**The panel does not record the answer.** It shows, near the bottom, the `decide.cjs` command that does; the answer counts once
-that command has run. [purpose-decide](../../purpose-decide/SKILL.md) makes the cards and has that script: if the user tells you
-their choice, record it that way. A card opens under its task when the task is selected.
+**The answer is recorded at once**, in the project's `purpose-tree.work.yaml`, and the agents Herdr has open in that repo are told.
+The card goes away, and a line near the bottom says that it waits for an agent to take it. Once one has, that line goes away at the
+next run of the [background job](#the-background-job), up to 15 minutes later, or when it is clicked.
+A card opens under its task when the task is selected. [purpose-decide](../../purpose-decide/SKILL.md) makes the cards: if the
+user tells you their choice, record it with its `decide.cjs`.
 
 | On the card | Meaning | What a click does |
 |---|---|---|
 | Red title | The card's number and the question. | |
-| A button per option | The choice, then what it costs. | Shows the command that records this answer. Clicking the command hides it. |
-| **Other…** | None of the options fits. | Opens a text box. Enter shows the command with that text in it. |
-| **Details ▸** | The date it was asked, the path of purposes, and the command that records the answer. Closed at first. | Opens or closes them. |
+| A button per option | The choice, then what it costs. | Records this answer and tells the agents. |
+| **Other…** | None of the options fits. | Opens a text box. Enter records that text as the answer. |
+| **Details ▸** | The date it was asked, and the path of purposes. Closed at first. | Opens or closes them. |
 
-- The card goes away when the answer is recorded and the project's file is written again (the background job: within 15 minutes).
+- When it could not be recorded, the card stays, with the reason on it. Press again.
+- **Pressed the wrong one?** `decide.cjs answer --id D-7 --choice B --change` replaces it, and the agents are told again.
+- "Waiting for an agent to take it" stays when nobody is there to read the message: no agent is open in that repo, or it waits at
+  a dialog. The answer is safe. Click the line to tell them again, or tell the agent yourself.
+- The panel shows the command, and records nothing, for a project that `/pt-plant` did not connect to the panel (its file is
+  written by something else). Run that command in the repo.
 - A card from [another mod](#cards-from-other-mods) looks the same, but a press goes to that mod, and the card is hidden while the
   mod handles it. An option in another text color is the one the mod marks with a star; **Details** can hold files to open.
 
@@ -155,6 +180,7 @@ Each is there only when it has something. Clicking the title opens or folds it.
 | Purpose's dot | Folds or unfolds the purposes below, if it has any. |
 | Task's name or dot | Selects it and opens its cards. Again: clears. |
 | Task's date or link mark | Opens the task's link. Only `https` links are kept. |
+| Line of an answered card | Tells the agents again. |
 | Empty space | Clears the selection. |
 | Dragging a project's row | Changes the order. |
 
@@ -174,6 +200,17 @@ Each is there only when it has something. Clicking the title opens or folds it.
 | Not a view json: it needs exactly one root | 目的樹資料格式不認得（要剛好一個根） | The same. |
 | The data is from a newer version, and some of it may not show: update the skills, then run /pt-plant again | 資料來自比較新的版本，有些內容可能沒顯示：請更新 skills，再跑一次 /pt-plant | As it says. |
 | Unknown state "…", shown as idle: … | 不認得的狀態「…」，先當成 idle：… | The snapshot has a task state the panel does not know. Those tasks are shown as not started. |
+| Recording the answer… | 正在記下答案… | Wait. |
+| Not recorded: … | 沒有記下：… | On the card, with the reason. The card is as it was: press again once the reason is gone. |
+| It may not be recorded: press again | 不確定有沒有記下，請再按一次 | It took too long to know. Pressing the same answer twice records it once. |
+| Recorded, but this panel was not updated: … | 已記下，但畫面沒有更新：… | The answer is in the file; only the card is still drawn. The next run of the [background job](#the-background-job) takes it away. |
+| run /pt-plant again in this project | 請在這個專案重跑 /pt-plant | After "Not recorded", "not updated" or "not told". The skills, Node or the repo were moved, or an earlier version connected this project. |
+| Telling the agent… | 通知中… | Wait. |
+| The agent was told | 已通知 agent | The message is in its terminal. It has not taken the answer yet. |
+| The agent was not told: … | 沒有通知到：… | The answer is recorded. Click the line to try again. |
+| It is not known whether the agent was told | 不確定有沒有通知到 | It took too long to know. The answer is recorded. Look at the agent before clicking the line to tell it again. |
+| Nothing is set to tell the agent: run /pt-plant again | 還沒設定通知：再跑一次 /pt-plant | The answer is recorded. `/pt-plant` sets the program that tells the agents ([below](#telling-the-agents)). |
+| … file(s) cannot be read, and their decision cards are left out: have an agent run decide.cjs list to see why | 有 … 個檔案讀不到，裡面的決策卡沒有列出：請 agent 跑 decide.cjs list 看原因 | Often a merge conflict left in `purpose-tree.work.yaml`. `decide.cjs list` names each file. |
 | This question is gone | 這題已經不在了 | The card was answered or removed while the user was typing. |
 | … did not answer; press again | … 沒有回應，請再按一次 | The mod that made the card is not loaded, or stuck. |
 | Waiting for reply… | 等回覆… | The mod that made the card waits for an answer from elsewhere. |
@@ -207,8 +244,12 @@ An optional `projects.json` in `~/.config/herdr-app/purpose-tree/` sets, per pro
 ## The project's file
 
 The panel reads one file per project, `~/.config/herdr-app/purpose-tree/<name>.json`: the output of `view.cjs --json --all`, which
-joins the tree, the task snapshot, the check results and the open decision cards ([contract](contract.md)). It never calls a
-tracker, and it writes nothing for these cards (it only keeps its own view state). It watches the folder and redraws when a file changes.
+joins the tree, the task snapshot, the check results and the decision cards ([contract](contract.md)). It never calls a
+tracker. It watches the folder and redraws when a file changes.
+
+An answer is recorded by `decide.cjs`, which the panel runs in the project's repo; then it has the file written again, with the
+last tasks. Which program that is, and in which folder, it reads only from `~/.config/purpose-tree/panel/<name>.json`, which
+`/pt-plant` writes: never from the project's file, and never from a repo. No shell is involved, so no text of a card can run.
 
 The commands that write the file are in the [README](../adapters/views/herdr/README.md#feed-it-your-projects); a cron job or the tracker's
 snapshot step can run them. `view.cjs` also takes `--checks checks.json`, the saved output of
@@ -229,6 +270,19 @@ every 15 minutes. `<name>` is the repo's folder name, or another the user chose.
 - It leaves a job file the user changed, and a data file it did not write. When a job of the user's own already writes
   this project's data, it uses that and adds none.
 - To let `/pt-plant` forget the project, also delete `~/.config/purpose-tree/panel/<name>.json` and the project's data file.
+
+## Telling the agents
+
+`/pt-plant` writes `~/.config/purpose-tree/notify.json` along with the panel. It names
+[notify-herdr.cjs](../../purpose-decide/scripts/notify-herdr.cjs), which runs after an answer is recorded and types one line into
+the terminals of the agents in that repo: the card's number and how to take the answer, never a word of the card.
+
+- It goes to the agents in the working folder (git worktree) that has the card; with none there, to those in the repo's other
+  folders. Only on this machine, never to a terminal without an agent, and not to one that waits at a dialog.
+- To stop it, delete that file. `/pt-plant` offers it again. To use a program of your own, name it there
+  ([contract](contract.md#telling-the-agent)): `/pt-plant` leaves that alone.
+- An agent that was not there to be told can still find out: `/pt-plant` can add a hook that names the answers nobody has taken
+  as a Claude Code session starts in the repo, and purpose-work says it as work starts.
 
 ## The installer
 

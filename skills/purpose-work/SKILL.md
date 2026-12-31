@@ -16,7 +16,7 @@ Turns an idea into a purpose-bound plan **before** anyone says "OK". Do not answ
 node <purpose-tree>/scripts/locate.cjs
 ```
 
-- exit 0: the path is printed; go on.
+- exit 0: the path is printed; go on. When it also names decisions that are answered and not taken: if one is yours (you asked it, or its work was handed to you), take it first ([purpose-decide](../purpose-decide/SKILL.md), Step 4). Leave the others alone.
 - exit 2: say in one line that this project has no purpose tree yet and `/pt-plant` comes first, and stop.
 - exit 4: write nothing (no tree, no pending, no work file). Say that purpose-tree.yaml cannot be read, with the error, and must be fixed first (`validate.cjs`), and stop.
 

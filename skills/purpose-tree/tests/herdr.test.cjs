@@ -158,11 +158,11 @@ test('panel words: main.js has no Chinese of its own (every word the panel shows
 
 test('panel: cabin drawn as the panel draws it: the whole tree, then near only', async () => {
   const { L, doc, info, hasCard, order } = await cabin('en');
-  const all = L.scopeDoc(doc, { today: '2026-12-19', info, hasCard, includeFar: true });
+  const all = L.scopeDoc(doc, { today: '2026-12-19', info, hasCard, scope: 'all' });
   assert.deepStrictEqual(rowIds(L, all, { tickets: true, empty: true }, order), ['root', 'find_stay', 'search_fast', 'CB-12', 'prices_right', 'CB-15', 'CB-14', 'book_stay', 'pay_once', 'refunds_fast', 'CB-21', 'CB-20',
     'confirm_mail', 'CB-22', 'room_ready', 'cleaning_plan', 'CB-30', 'CB-31', 'keys_work', 'CB-33', 'owners_paid', 'CB-40', 'CB-5']);
   assert.deepStrictEqual(L.dot(all.nodes.get('root')), { busy: true, total: 11 });
-  const near = L.scopeDoc(doc, { today: '2026-12-19', info, hasCard, includeFar: false });
+  const near = L.scopeDoc(doc, { today: '2026-12-19', info, hasCard, scope: 'near' });
   assert.deepStrictEqual(rowIds(L, near, { tickets: true, empty: false }, order), ['root', 'find_stay', 'search_fast', 'CB-12', 'prices_right', 'CB-15', 'CB-14', 'book_stay', 'pay_once', 'CB-20', 'confirm_mail', 'CB-22', 'room_ready', 'cleaning_plan', 'CB-30'],
     'far tasks (CB-21 12/30, CB-31 no date, CB-33 1/8, CB-40, CB-5 12/23) and their empty purposes drop');
   assert.deepStrictEqual(L.dot(near.nodes.get('root')), { busy: true, total: 6 });
@@ -180,17 +180,18 @@ test('panel: a card hangs on its task, even when its question names another task
   assert.strictEqual(V.answerCommand(cards[0]), 'decide.cjs answer --id D-1 --choice A|B');
 });
 
-test('panel: a card reads as one line per option, then Other… and Details (asked, purpose path, how to record the answer)', async () => {
+test('panel: a card reads as one line per option, then Other… and Details (asked, purpose path)', async () => {
   for (const l of LANGS) {
     const { L, V, W, cards } = await cabin(l);
     const c = cards[0];
-    assert.deepStrictEqual(c.details, [`${W.asked('2026-12-18')}  ${W.purposePath('root › find_stay › prices_right')}`, W.recordAnswer('decide.cjs answer --id D-1 --choice A|B')], l);
+    assert.deepStrictEqual(c.details, [`${W.asked('2026-12-18')}  ${W.purposePath('root › find_stay › prices_right')}`], l);
     const b = c.buttons;
     assert.strictEqual(b.length, 2);
     assert.ok(b.every((x) => !x.star), 'the view json has no recommendation: no starred button');
     assert.strictEqual(L.buttonText(b[0]), `${b[0].label}${W.sep}${b[0].desc}`);
-    assert.strictEqual(V.answerHint(c, b[1].label), W.recordAnswer('decide.cjs answer --id D-1 --choice B'), 'the panel writes nothing: it shows the command');
-    assert.strictEqual(V.answerHint(c, '', 'later'), W.recordAnswer('decide.cjs answer --id D-1 --text "later"'));
+    assert.strictEqual(V.answerHint(c, b[1].label), W.recordAnswer('decide.cjs answer --id D-1 --choice B'), 'a project the panel knows no folder of: the command is shown');
+    assert.strictEqual(V.answerHint(c, '', 'later'), W.recordAnswer("decide.cjs answer --id D-1 --text 'later'"));
+    assert.strictEqual(V.answerHint(c, '', "it's $(x)"), W.recordAnswer("decide.cjs answer --id D-1 --text 'it'\\''s $(x)'"), 'pasted into a shell, nothing in it runs');
   }
   (await mod('words.js')).setLang('en');
 });
@@ -219,7 +220,7 @@ test('panel: projects can be dragged into an order per tab; the order is kept an
   for (const type of ['up', 'click', 'leave']) assert.strictEqual(L.dragNext(s, { type }), null, `${type} ends it`);
 });
 
-test('panel: no health-check tags (as the private panel); paused and planned purposes still get a tag', async () => {
+test('panel: no tags for the checks a machine runs (manual ones: manual-check.test.cjs); paused and planned purposes still get a tag', async () => {
   const src = fs.readFileSync(path.join(PANEL, 'main.js'), 'utf8');
   assert.doesNotMatch(src, /\.health\b/, 'main.js draws no health tag');
   assert.match(src, /tag\(W\.paused, t\)/, 'control: the paused tag is still drawn');
@@ -421,7 +422,7 @@ test('herdr READMEs: a short table says what the panel shows, before the install
     assert.ok(rows.length <= 12, `${file}: the table stays short (${rows.length} rows)`);
     for (const l of rows) assert.strictEqual(l.split('|').length, 4, `two columns: ${l}`);
     for (const k of KEYS[file]) assert.ok(rows.some((l) => l.startsWith(`| ${k} |`)), `${file} has a row for ${k}`);
-    for (const x of [...Object.values(w.tabs), ...Object.values(w.views).flatMap((v) => [v.off, v.on])]) assert.ok(rows.some((l) => l.split('|')[1].includes(`**${x}**`)), `${file} has ${x} in the table`);
+    for (const x of [...Object.values(w.tabs), ...Object.values(w.views).flatMap((v) => Object.values(v))]) assert.ok(rows.some((l) => l.split('|')[1].includes(`**${x}**`)), `${file} has ${x} in the table`);
     assert.match(s, /references\/herdr-panel\.md/);
   }
 });
