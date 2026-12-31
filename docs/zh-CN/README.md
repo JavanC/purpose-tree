@@ -4,6 +4,27 @@
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT) [![Node.js](https://img.shields.io/badge/Node.js-18+-green)](https://nodejs.org) [![agentskills.io](https://img.shields.io/badge/agentskills.io-compatible-purple)](https://agentskills.io)
 
+**同时开好几个 agent，累的不是某个问题很难，而是一直切换。**
+
+你切到一个标签页，agent 停在这里：
+
+```
+查不到出版年份的书，是排在最后，还是不显示？
+```
+
+要回答它，你得先想起来：这是哪个项目？在做什么功能？当初是为了什么？
+
+有了目的树，同一个问题长这样：
+
+```
+📚 BookShelf：读者找得到想看的书        ← 项目
+└── 搜索找得到书                        ← 目的
+    └── 按出版年排序                    ← 任务
+        └── 没有出版年份的书：排最后，还是不显示？
+```
+
+从上往下读，读到问题时，答案往往也有了：目的是“找得到书”，所以不该藏起来。
+
 **人类负责定义目的，其余就交给 agent 吧！**
 
 Purpose Tree 是一组 agent skill，让你的 agent 只做有目的的事。它把项目“为了什么”画成一棵树：项目做到哪里，你看一眼就知道；agent 做的每件事都对得上一个目的，跑偏的在动手前就会被拦下来。目的由你决定，agent 只负责提议。
@@ -27,25 +48,23 @@ root：读者找得到想看的书  ← 项目的目的
 
 ## 为什么需要它
 
-AI agent 帮你做了很多事，也带来新的麻烦：
+AI agent 放着不管，也有代价：
 
-- **决策疲劳。** 每个 agent 都会停下来问你，你只能在它们之间来回跑。
-- **背景要重想。** 每次回头碰某个功能，都得先重新想起它当初为什么存在。
-- **越做越偏。** 放着不管，agent 会慢慢做出没人要的东西。
+- **越做越偏。** agent 会慢慢做出没人要的东西。
 - **钻牛角尖。** agent 拿来问你的，常常是无关紧要的细节。
 
-举个例子：你请 agent 给 BookShelf 加“按出版年排序”。有目的树的话，它会先确认这件事属于“搜索找得到书”，才开始动手；对不上任何目的，它会停下来问你要不要新增一个，不会闷头写出 300 行没人用的代码。
+请 agent 给 BookShelf 加“书评分享”：对不上目的，它会先问你，不会闷头写出 300 行没人用的代码。
 
 ## 看整棵树
 
-同一棵树可以用不同方式呈现。每一种呈现方式都是可以替换的 view adapter，读的是同一份数据；要多一种画面，只要多一个文件夹。
+![任务工具 → 目的树与任务 → 画面](../images/adapters.svg)
+
+两边都能换：任务放哪里，和怎么看。
 
 | [终端：`view.cjs`](../../skills/purpose-tree/adapters/views/cli/README.md) | [herdr 面板](../../skills/purpose-tree/adapters/views/herdr/README.md) |
 |---|---|
 | ![终端画面：目的树，以及每个目的下的任务、健康检查、过期数据](../images/view-demo.png) | ![herdr 面板：侧边栏列出项目，展开的那个显示目的、任务和一张决策卡](../images/purpose-tree-herdr-zh-TW.png) |
 | 在终端打印整棵树：每个目的下的任务、健康检查结果，数据旧了会标出来。 | 树摆在 agent 旁边的侧栏：每个目的下有哪些任务、哪些正在进行、哪些在等你决定。 |
-
-安装和用法写在各自的 README，点表头的名称就能看到。
 
 ## 目的与实现
 
@@ -53,16 +72,16 @@ AI agent 帮你做了很多事，也带来新的麻烦：
 
 开发任何功能之前，先想它服务哪个目的。`/pt-grow` 会把你的想法对到树上的一个目的，再把任务绑上去；对不上的，先写成草稿目的等你确认。没绑目的的任务会单独列出来，就像上图的 `T-30`。
 
-任务可以留在你原本用的工具里，目前支持：
+任务可以留在你原本用的工具里：
 
 | 任务放在 | 目的记在哪 |
 |---|---|
-| [本地工作文件](../../skills/purpose-work/adapters/trackers/local/README.md) | `/pt-grow` 绑任务时写进 repo 里的 `purpose-tree.work.yaml`，不用另外配置。 |
-| [Linear](../../skills/purpose-work/adapters/trackers/linear/README.md) | 任务贴一个 label，名称就是目的的 id。 |
-| [Asana](../../skills/purpose-work/adapters/trackers/asana/README.md) | 任务的单选 custom field，选项就是目的的 id。 |
-| [GitHub Issues](../../skills/purpose-work/adapters/trackers/github/README.md) | issue 贴一个 label，名称就是目的的 id。 |
+| [本地工作文件](../../skills/purpose-work/adapters/trackers/local/README.md) | `purpose-tree.work.yaml`，不用配置 |
+| [Linear](../../skills/purpose-work/adapters/trackers/linear/README.md) | 名称是目的 id 的 label |
+| [Asana](../../skills/purpose-work/adapters/trackers/asana/README.md) | 单选 custom field |
+| [GitHub Issues](../../skills/purpose-work/adapters/trackers/github/README.md) | 名称是目的 id 的 label |
 
-`/pt-plant` 会帮你配置：你同意后，agent 会建好标签或字段，树改了也由它同步。想自己动手，步骤在各自的 README。要接别的工具，加一个文件夹，输出同一份 `tasks.json` 就行，格式写在[契约](../../skills/purpose-tree/references/contract.md)。
+`/pt-plant` 在你同意后帮你配置，树改了也由它同步。要接别的工具或画面，按[契约](../../skills/purpose-tree/references/contract.md)加一个文件夹。
 
 ---
 
@@ -84,10 +103,7 @@ AI agent 帮你做了很多事，也带来新的麻烦：
 
 ### 使用
 
-1. **第一次**：输入 `/pt-plant`，种树并完成配置。
-2. **每次动手前**：输入 `/pt-grow <想法>`，把这件事对到一个目的，再把任务绑上去。
-3. **代码改完**：输入 `/pt-tend`，让树上的实现跟上代码。
-4. **想整理整棵树时**：输入 `/pt-prune`。
+第一次输入 `/pt-plant`；之后动手前 `/pt-grow`，做完 `/pt-tend`，想整理时 `/pt-prune`（[各自做什么](#skills)）。
 
 **隐私。** 查找重复手动工作的 `purpose-review --sessions` 默认关闭；打开后会读取本机上这个 repo 的 Claude Code transcript，只取每个请求的第一行和命令名称，脱敏后交给 AI 模型。基于模式匹配的脱敏仍可能漏掉密钥。
 
@@ -108,25 +124,25 @@ grep version: ~/.claude/skills/purpose-tree/SKILL.md       # 你装的版本；�
 
 ## Skills
 
-4 个 `/pt-*` 命令是入口，每个入口调用一个积木来干活。
+4 个 `/pt-*` 命令是入口：
 
-| 你输入的命令 | 调用的积木 |
-|---|---|
-| `/pt-plant` | `purpose-plant` |
-| `/pt-grow <想法>` | `purpose-work`（卡在需要你决定时，再调用 `purpose-decide`） |
-| `/pt-tend` | `purpose-reconcile` |
-| `/pt-prune` | `purpose-review` |
+| 命令 | 什么时候用 | 做什么 |
+|---|---|---|
+| `/pt-plant` 种树 | 项目第一次 | 读代码拟一棵树给你确认 |
+| `/pt-grow <想法>` 生长 | 开工前 | 把想法和任务挂到目的上 |
+| `/pt-tend` 照料 | 做完后 | 让树跟上代码 |
+| `/pt-prune` 修剪 | 定期 | 找出缺口和过时的地方 |
 
 入口设置了 `disable-model-invocation: true`，在 Claude Code 中只有你能调用。积木不一样：除了被入口调用，agent 需要时也会自己用。不识别这个设置的 agent（例如 Codex）可能连入口都会自行调用。
 
 积木共 6 个：
 
 - **`purpose-tree`**：方法本身，规定目的树怎么写，附 validator 和 `view.cjs`。其他积木都建立在它之上。
-- **`purpose-plant`**：为还没有目的树的项目种第一棵树。空项目先问根目的；已有项目从代码拟一棵草稿树，等你确认。接着按你的选择配置任务工具、开票检查和面板。树坏到无法解析时，也用它重建。
-- **`purpose-work`**：动手前把想法对到目的，写下它为了什么、靠什么触发、怎么验证，做 pre-mortem，再把任务绑上去。工作记录存在 `purpose-tree.work.yaml`。
+- **`purpose-plant`**（`/pt-plant`）：为还没有目的树的项目种第一棵树。空项目先问根目的；已有项目从代码拟一棵草稿树，等你确认。接着按你的选择配置任务工具、开票检查和面板。树坏到无法解析时，也用它重建。
+- **`purpose-work`**（`/pt-grow`）：动手前把想法对到目的，写下它为了什么、靠什么触发、怎么验证，做 pre-mortem，再把任务绑上去。工作记录存在 `purpose-tree.work.yaml`。
 - **`purpose-decide`**：工作卡在需要你决定时，生成一张决策卡：要决定什么、每个选项的代价各一行。在对话里回答，或直接按 Herdr 面板上的卡：答案记录到 `purpose-tree.work.yaml`，并通知 Herdr 里开在这个 repo 的 agent。
-- **`purpose-reconcile`**：收尾时看本次改了哪些代码，提议更新目的的实现，也标出不服务任何目的的改动。没事要问就不出声，只输出一行摘要；无人可问的 agent 会把问题交给派工的人。
-- **`purpose-review`**：审查整棵树，找出缺口、已经不存在的路径、太久没更新的节点、没通过的 health check、更好的做法，以及该拆、该并、该长出子目的的节点。结果是一份从上往下、最多 10 项的清单。草稿转正，以及新增、修改、删除目的，也都在这里做。
+- **`purpose-reconcile`**（`/pt-tend`）：收尾时看本次改了哪些代码，提议更新目的的实现，也标出不服务任何目的的改动。没事要问就不出声，只输出一行摘要；无人可问的 agent 会把问题交给派工的人。
+- **`purpose-review`**（`/pt-prune`）：审查整棵树，找出缺口、已经不存在的路径、太久没更新的节点、没通过的 health check、更好的做法，以及该拆、该并、该长出子目的的节点。结果是一份从上往下、最多 10 项的清单。草稿转正，以及新增、修改、删除目的，也都在这里做。
 
 任何层级的目的，都要你确认才会改；AI 只提议实现。你对 review 建议的回答会记录在各节点的 `reviewed`，同样的建议不会再问一次。
 

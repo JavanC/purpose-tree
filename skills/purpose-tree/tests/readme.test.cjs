@@ -39,10 +39,12 @@ for (const [lang, file] of Object.entries(READMES)) {
     for (const e of ENTRIES) assert.match(s, new RegExp(`\`${e}[\` ]`), e);
     assert.doesNotMatch(s, /purpose-sync/);
     assert.match(s, /disable-model-invocation/);
-    // Entries and blocks at a glance: the first table has one row per entry, each naming the block it calls.
+    // Entries at a glance (maintainer, 2026-12-31): command, when to use it, what it does. The block each one
+    // calls is named in the block list below.
     const first = s.split(/\n\n/).find((p) => p.startsWith('|')).split('\n').slice(2);
     assert.deepStrictEqual(first.map((l) => (l.match(/`(\/pt-[a-z]+)/) || [])[1]), ENTRIES, 'one row per entry, in order');
-    for (const l of first) assert.match(l, /`purpose-[a-z]+`/, `${l} names its block`);
+    for (const l of first) assert.strictEqual(l.split('|').length, 5, `${l} has three columns`);
+    for (const e of ENTRIES) assert.match(s, new RegExp(`^- \\*\\*\`purpose-[a-z]+\`\\*\\*[ ]?[（(]\`${e}\`[）)]`, 'm'), `a block names ${e}`);
     for (const d of fs.readdirSync(path.join(ROOT, 'skills'))) if (fs.existsSync(path.join(ROOT, 'skills', d, 'SKILL.md'))) assert.match(s, new RegExp(`\`/?${d}[\` ]`), `skills/${d} is in the table`);
   });
 
@@ -226,7 +228,8 @@ test('zh: the front sections say 目的 for purpose and never 票務 for a track
   assert.doesNotMatch(front('zh-CN'), /从根往下/);
 });
 
-// The tagline is the maintainer's wording (2026-12-18), word for word: the first bold line after the language bar.
+// The tagline is the maintainer's wording (2026-12-18), word for word. The README opens with the problem
+// (maintainer, 2026-12-31), so the tagline is the second bold line after the language bar.
 const TAGLINE = {
   en: 'You define the purpose. Leave the rest to your agents.',
   'zh-TW': '人類負責定義目的，其餘就交給 agent 吧！',
@@ -264,9 +267,13 @@ for (const [lang, file] of Object.entries(READMES)) {
     assert.ok(lines[tag + 2].startsWith(INTRO[lang]), lines[tag + 2]);
   });
 
-  test(`${lang}: the tagline is the first bold line`, () => {
-    const bold = read(file).split('\n').filter((l) => /^\*\*.+\*\*$/.test(l) && !/^\*\*(Language|語言|语言)/.test(l));
-    assert.ok(bold.length > 0, 'control: bold lines are found');
-    assert.strictEqual(bold[0], `**${TAGLINE[lang]}**`);
+  test(`${lang}: the problem comes first, then the tagline`, () => {
+    const md = read(file);
+    const bold = md.split('\n').filter((l) => /^\*\*.+\*\*$/.test(l) && !/^\*\*(Language|語言|语言)/.test(l));
+    assert.ok(bold.length > 1, 'control: bold lines are found');
+    assert.match(bold[0], /agent/, 'the problem line');
+    assert.strictEqual(bold[1], `**${TAGLINE[lang]}**`);
+    const opening = md.slice(md.indexOf(bold[0]), md.indexOf(bold[1]));
+    assert.match(opening, /```\n📚 BookShelf[\s\S]*```/, 'the question shown under its purpose');
   });
 }
