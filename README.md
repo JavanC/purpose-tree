@@ -150,6 +150,16 @@ Purposes, at any level, change only when you confirm them; the AI proposes imple
 
 ## What's New
 
+### v1.1.0
+
+- **Panel users: run `/pt-plant` once in each project after you update.** In a project where you have not, the panel does not record an answer: it shows a command, or asks you to run `/pt-plant`
+- **GitHub Issues as a task source**, next to Linear and Asana: a label on the issue names its purpose, and the gate also checks `gh issue create`
+- **Answer a decision on the panel.** Pressing an option records your answer and tells the agents Herdr has open in that repo. When it cannot be recorded, the card stays and says why. `/pt-plant` can also add a Claude Code hook that tells a starting agent which answers nobody has acted on
+- **Decision cards moved into `purpose-tree.work.yaml`.** Your next card or answer moves them and deletes `purpose-tree.decisions.yaml`: commit both changes. `decide.cjs flush` is gone. People who share a repo should update together, because v1.0.1 does not see the moved cards
+- **A manual check says what gets it run.** Write it in `reminded_by`; without it you get a warning. `last_run: never` says that nobody has run it yet, and it is shown apart from overdue
+- **The panel's range button goes Today, Near, All**, and its three buttons are one setting per space, for both tabs and every project
+- Fixed: a manual check run today could show as overdue in the first hours of the day east of Greenwich. The gate refused an Asana task whose purpose field was set, when the fields came as a JSON string. Cards made at the same moment are no longer lost
+
 ### v1.0.1
 
 - **The Herdr panel has a guide.** What the colors, numbers and buttons you see most in the side panel mean, on [one short page](skills/purpose-tree/adapters/views/herdr/README.md), now also in Traditional Chinese

@@ -150,6 +150,16 @@ grep version: ~/.claude/skills/purpose-tree/SKILL.md       # 你裝的版本；�
 
 ## 最新更新
 
+### v1.1.0
+
+- **有用面板的人：更新後，每個專案重跑一次 `/pt-plant`。** 還沒跑的專案，面板不會記下答案，只顯示一行指令或提醒你重跑
+- **任務來源多了 GitHub Issues**，和 Linear、Asana 並列：用 issue 的標籤寫目的，開票檢查也會看 `gh issue create`
+- **在面板上直接回答決策。** 按下選項就記下答案，並通知 Herdr 裡開在這個 repo 的 agent。記不進去時，卡片會留著並寫出原因。`/pt-plant` 也能加一個 Claude Code hook，在 agent 開工時提醒還沒人接手的答案
+- **決策卡搬進 `purpose-tree.work.yaml`。** 下一次出卡或回答時會自動搬好，並刪掉 `purpose-tree.decisions.yaml`，兩個檔的改動都要 commit。`decide.cjs flush` 拿掉了。共用同一個 repo 的人請一起更新，v1.0.1 看不到搬過去的卡
+- **人工檢查可以寫由誰或什麼提醒。** 寫在 `reminded_by`，沒寫會警告。`last_run: never` 表示還沒有人跑過，和逾期分開顯示
+- **面板的範圍按鈕依序是今日、近期、全期**，三個按鈕每個 space 一份設定，兩個分頁和所有專案共用
+- 修正：格林威治以東的清晨，當天跑完的人工檢查可能顯示逾期；Asana 欄位以 JSON 字串傳入時，寫了目的的任務也被擋下；同一時間建立的決策卡不會再遺失
+
 ### v1.0.1
 
 - **herdr 面板有說明了。** 側邊面板上常見的顏色、數字和按鈕代表什麼，寫成[一頁短說明](../../skills/purpose-tree/adapters/views/herdr/README.zh-TW.md)，有英文和繁體中文
