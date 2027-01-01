@@ -6,8 +6,9 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { execFileSync } = require('child_process');
+const agreed = require('./agreed.cjs');
 
-const SCRIPT = path.join(__dirname, '..', 'scripts', 'review.cjs');
+const SCRIPT= path.join(__dirname, '..', 'scripts', 'review.cjs');
 
 function repo() {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'purpose-review-'));
@@ -16,7 +17,7 @@ function repo() {
   sh('config', 'user.email', 't@example.com');
   sh('config', 'user.name', 't');
   const write = (f, s) => { fs.mkdirSync(path.dirname(path.join(dir, f)), { recursive: true }); fs.writeFileSync(path.join(dir, f), s); };
-  const run = (...args) => JSON.parse(execFileSync('node', [SCRIPT, ...args], { cwd: dir, stdio: 'pipe' }).toString());
+  const run = (...args) => { agreed(dir); return JSON.parse(execFileSync('node', [SCRIPT, ...args], { cwd: dir, stdio: 'pipe' }).toString()); };
   return { dir, sh, write, run };
 }
 

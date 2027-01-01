@@ -2,6 +2,7 @@
 'use strict';
 // tasks.cjs — purpose-work's task ledger. Zero dependencies. Only edits purpose-tree.work.yaml.
 //   tasks.cjs bind   --intake <id> --task <task>          tie a task to the node (or draft) the intake chose
+//   tasks.cjs bind   --intake none --task <task>          the human said that this task serves no purpose; needs no intake
 //   tasks.cjs rebind --from <draft:slug|node> --to <node> move every intake whose `chose` is --from to --to
 //   tasks.cjs done   --task <task> [--on YYYY-MM-DD]      write `done` and `awaiting_check` (runs no check)
 // Exit 0 = written, 1 = bad input, 2 = no tree, 4 = tree unparseable.
@@ -13,6 +14,7 @@ const { collectNodes } = require(path.join(lib, 'tree.cjs'));
 const { locate } = require(path.join(lib, 'locate.cjs'));
 const { readPending } = require(path.join(lib, 'pending.cjs'));
 const { WORK_FILE, parseWork, editLines, appendToSection, dropFrom } = require(path.join(lib, 'workfile.cjs'));
+const { NO_PURPOSE } = require(path.join(lib, 'contract.cjs'));
 
 class BadInput extends Error {}
 const q = (s) => JSON.stringify(String(s));
@@ -29,7 +31,7 @@ function checkTarget(chose, ids, { allowDraft }) {
   if (chose.startsWith('draft:')) {
     if (!allowDraft) throw new BadInput(`${chose} is a draft; a draft has no node yet`);
     if (!draftSlugs().has(chose.slice(6))) throw new BadInput(`${chose} is not a work draft in purpose-tree.pending.yaml`);
-  } else if (!ids.has(chose)) throw new BadInput(`${chose} is not a node id in the tree`);
+  } else if (!ids.has(chose) && chose !== NO_PURPOSE) throw new BadInput(`${chose} is not a node id in the tree`);
 }
 
 function reparse(text) {
@@ -38,9 +40,10 @@ function reparse(text) {
 
 // change(work, text) → { text, said }: the record as it is now, and what it becomes. It all happens under the file's
 // lock, so what was checked is still so when it is written.
-function edit(change) {
+function edit(change, { orNew = false } = {}) {
   let said;
   editLines(WORK_FILE, (text) => {
+    if (text === null && orNew) text = '';
     if (text === null) throw new BadInput(`${WORK_FILE} does not exist; write an intake first (work.cjs intake)`);
     const r = change(parseWork(text), text);
     said = r.said;
@@ -78,8 +81,13 @@ function addTask(text, id, task) {
 
 function bind(opts, ids) {
   const intakeId = need(opts, 'intake'), task = need(opts, 'task');
+  const none = intakeId === NO_PURPOSE;
   return edit((work, text) => {
-    const rec = work.intake.find((r) => String(r.id) === intakeId);
+    let rec = work.intake.find((r) => String(r.id) === intakeId);
+    if (none && !rec) {
+      rec = { id: NO_PURPOSE, chose: NO_PURPOSE };
+      text = appendToSection(text, 'intake', [`  - id: ${q(NO_PURPOSE)}`, `    chose: ${q(NO_PURPOSE)}`]);
+    }
     if (!rec) throw new BadInput(`no intake ${intakeId} in ${WORK_FILE}`);
     const holder = work.intake.find((r) => (r.tasks || []).map(String).includes(task));
     if (holder) throw new BadInput(`task ${task} is already bound (intake ${holder.id})`);
@@ -89,13 +97,15 @@ function bind(opts, ids) {
     const back = reparse(next);
     const got = back.intake.find((r) => String(r.id) === intakeId);
     if (!got || !(got.tasks || []).map(String).includes(task)) throw new BadInput(`${WORK_FILE}: cannot add a task to this layout; write intake as a plain block list`);
-    return { text: next, said: `purpose-work: ${task} bound to ${rec.chose} (intake ${intakeId})` };
-  });
+    return { text: next, said: none ? `purpose-work: ${task} serves no purpose, on purpose` : `purpose-work: ${task} bound to ${rec.chose} (intake ${intakeId})` };
+  }, { orNew: none });
 }
 
 function rebind(opts, ids) {
   const from = need(opts, 'from'), to = need(opts, 'to');
   if (from === to) throw new BadInput('--from and --to are the same');
+  // Each of these tasks was the human's own call: together they are not one thing that got a purpose.
+  if (from === NO_PURPOSE || to === NO_PURPOSE) throw new BadInput(`rebind is not for "${NO_PURPOSE}"; to give one of its tasks a purpose, take its line out of the intake "${NO_PURPOSE}" in ${WORK_FILE}, then bind it`);
   if (to.startsWith('draft:')) throw new BadInput(`--to ${to}: rebind targets a node in the tree`);
   checkTarget(to, ids, { allowDraft: false });
   return edit((work, text) => {
@@ -131,12 +141,14 @@ function done(opts, ids) {
     const mine = work.awaiting_check.filter((w) => String(w.node) === node);
     const isDate = (v) => /^\d{4}-\d{2}-\d{2}$/.test(String(v));
     const held = mine.filter((w) => isDate(w.since)).map((w) => String(w.since)).sort().pop() || '';
-    const keep = held >= on; // a later (or equal) since already in the file stays; it is the stricter one
+    const nothingToCheck = node === NO_PURPOSE && !ids.has(node);
+    const keep = nothingToCheck || held >= on; // a later (or equal) since already in the file stays; it is the stricter one
     text = appendToSection(text, 'done', [`  - task: ${q(task)}`, `    node: ${q(node)}`, `    on: ${on}`]);
     if (!keep) text = appendToSection(text, 'awaiting_check', [`  - node: ${q(node)}`, `    since: ${on}`]);
     const back = reparse(text);
     if (!(back.done || []).some((d) => String(d.task) === task) || (!keep && !(back.awaiting_check || []).some((w) => String(w.node) === node))) throw new BadInput(`${WORK_FILE}: cannot append to this layout; write done and awaiting_check as plain block lists`);
     if (!keep) text = dropFrom(text, 'awaiting_check', (w) => String(w.node) === node && (!isDate(w.since) || String(w.since) < on)).text;
+    if (nothingToCheck) return { text, said: `purpose-work: ${task} done, no purpose to check (${WORK_FILE})` };
     return { text, said: `purpose-work: ${task} done -> ${node}, awaiting_check since ${keep ? held : on} (${WORK_FILE})` };
   });
 }

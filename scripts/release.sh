@@ -117,6 +117,14 @@ if (( $#TESTS )); then
 fi
 log "tests passed"
 
+# What a user does first. The security check of skills.sh is not part of it: it knows only what is public already.
+CACHE=$(npm config get cache)
+mkdir -p "$WORK/home" "$WORK/project"
+(cd "$WORK/project" && HOME="$WORK/home" npm_config_cache="$CACHE" DISABLE_TELEMETRY=1 npx -y skills@latest add "$WORK/tree") > "$WORK/npx" 2>&1 < /dev/null || stop "it could not be installed: $(tail -3 "$WORK/npx")"
+INSTALLED=("$WORK"/project/.agents/skills/*/SKILL.md(N))
+(( $#INSTALLED )) || stop "it could not be installed, though the skills CLI said nothing: $(tail -3 "$WORK/npx")"
+log "installed $#INSTALLED skills in an empty folder"
+
 PACK=$(cd "$WORK/tree" && npm pack --dry-run --json 2>/dev/null) || stop "npm pack failed; try it: npm pack --dry-run"
 PACKED=$(print -r -- "$PACK" | node -e '
   const files = Object.values(JSON.parse(require("fs").readFileSync(0, "utf8")))[0].files.map((f) => f.path);

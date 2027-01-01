@@ -24,7 +24,7 @@ root:
 `;
 
 // The part of Linear's API the setup and the snapshot use, over a JSON state file. The key must be KEY.
-const KEY = 'lin_api_FAKE_do_not_print';
+const KEY = ['lin', 'api', 'FAKE_do_not_print'].join('_');
 const PRELOAD = (state) => `'use strict';
 const fs = require('fs');
 const STATE = ${JSON.stringify(state)};

@@ -21,6 +21,7 @@ const { collectNodes } = require(path.join(lib, 'tree.cjs'));
 const { locate } = require(path.join(lib, 'locate.cjs'));
 const { readPending } = require(path.join(lib, 'pending.cjs'));
 const { readWork } = require(path.join(lib, 'workfile.cjs'));
+const { NO_PURPOSE } = require(path.join(lib, 'contract.cjs'));
 const cards = require(path.join(lib, 'decisions.cjs'));
 const { notify } = require('./notify.cjs');
 
@@ -68,6 +69,7 @@ function resolveTarget(input, tree) {
   if (!intake) throw new BadInput(`task ${task} is not in any intake of purpose-tree.work.yaml`);
   const chose = String(intake.chose);
   if (!chose.startsWith('draft:')) {
+    if (chose === NO_PURPOSE && !tree.byId.has(chose)) throw new BadInput(`task ${task} serves no purpose, on purpose, so it has no path to show; ask the human directly, or give the card the node it is about`);
     if (!tree.byId.has(chose)) throw new BadInput(`task ${task}: ${chose} is no longer a node in the tree`);
     return { node: chose, task, steps: pathTo(tree, chose) };
   }

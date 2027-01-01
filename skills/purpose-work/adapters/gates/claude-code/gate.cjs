@@ -3,7 +3,8 @@
 // gate.cjs — Claude Code PreToolUse hook: a new task in the tracker project of a repo with a purpose
 // tree must carry a purpose label (Linear, GitHub) or purpose field (Asana) naming a node in the tree.
 // The task may come from an MCP tool, or from a command (gh issue create) when its tracker reads one.
-// Only the label or field counts; a "purpose:" line in the description does not.
+// Only the label or field counts; a "purpose:" line in the description does not. "none" in place of a node is let in:
+// the human said that the task serves no purpose.
 // Usage: gate.cjs                  one project: the config and tree of the repo the agent works in
 //        gate.cjs --config <file>  several projects: {"projects": [{"tree": "<folder or file>", "tracker": …}]};
 //                                  the repo's own config still guards the projects the file does not list
@@ -20,7 +21,7 @@ const { locate } = require(path.join(lib, 'locate.cjs'));
 const { parseYaml } = require(path.join(lib, 'validate.cjs'));
 const { collectNodes, findTree } = require(path.join(lib, 'tree.cjs'));
 const trackers = path.join(__dirname, '..', '..', 'trackers');
-const { KINDS, loadTracker, loads, createsOf, loadConfig, labelNode, ConfigError, CONFIG_FILE } = require(path.join(trackers, 'common.cjs'));
+const { KINDS, loadTracker, loads, createsOf, loadConfig, labelNode, ConfigError, CONFIG_FILE, NO_PURPOSE } = require(path.join(trackers, 'common.cjs'));
 
 const broken = (what, why, off) => `purpose-tree gate: ${what}: ${why}. Fix it, or remove ${off} to turn the gate off.`;
 
@@ -43,13 +44,14 @@ function nodeIds(file) {
 }
 
 function check(creates, file, ids) {
-  const known = new Set(ids);
+  const known = new Set([...ids, NO_PURPOSE]);
   const missing = creates.filter((c) => !c.labels.some((l) => known.has(labelNode(l))));
   if (!missing.length) return null;
   const which = missing.length === creates.length ? 'this task' : missing.map((c) => JSON.stringify(c.name || '?')).join(', ');
   return `purpose-tree gate: ${which} in ${missing[0].where} serves no purpose in ${path.basename(file)}. `
     + `${missing[0].how} naming one node, then retry: ${ids.join(', ')}. `
-    + 'If none fits, the work needs a new purpose first (purpose-work).';
+    + 'If nothing there fits, the work needs a new purpose first (purpose-work). '
+    + `"${NO_PURPOSE}" in place of a node lets it in with no purpose; use it only when the person said that this task serves none.`;
 }
 
 // The repo the agent works in. taken = the call's tasks the shared config already decided.

@@ -7,6 +7,7 @@
 // (skill missing, not git, unknown --session-base), 4 = the tree exists but does not parse.
 
 const fs = require('fs');
+const os = require('os');
 const path = require('path');
 const { execFileSync } = require('child_process');
 
@@ -35,6 +36,17 @@ const CHURN_DAYS = 30;
 const CHURN_MIN = 3;
 // Above this many changed files that reach a node, sync narrows to this session's work.
 const LAG_LIMIT = 50;
+
+// Whether the agent may edit realized_by without asking. Read from the user's own file only:
+// a cloned repo must not be able to grant itself edits.
+function autoApply(env = process.env) {
+  try {
+    const file = path.join(env.HOME || os.homedir(), '.config', 'purpose-tree', 'reconcile.json');
+    if (JSON.parse(fs.readFileSync(file, 'utf8')).auto_apply !== true) return false;
+    // HOME can be the checkout itself (isolated runners): a file the repo tracks is the repo's, not the user's.
+    return tryGit(['ls-files', '--error-unmatch', '--', fs.realpathSync(file)]) === null;
+  } catch { return false; }
+}
 
 // Collect everything the skill needs. Throws Exit for the documented exit codes.
 // Leaves the process in the repo root.
@@ -137,8 +149,8 @@ function collect({ sessionBase = null } = {}) {
   const touched = new Set(touchedAny.flatMap((c) => c.nodes));
   const hist = touched.size ? lib.nodeHistory(tree, { windowDays: CHURN_DAYS }) : {};
   const churn = [...touched]
-    .filter((id) => hist[id] && hist[id].recent_changes >= CHURN_MIN)
-    .map((id) => ({ id, changes_in_window: hist[id].recent_changes, window_days: CHURN_DAYS }));
+    .filter((id) => hist[id] && hist[id].changes_since_kept >= CHURN_MIN)
+    .map((id) => ({ id, changes_in_window: hist[id].changes_since_kept, window_days: CHURN_DAYS }));
 
   // This session's work: changed since --session-base (default HEAD: uncommitted only),
   // plus untracked. Used when the lag is over the limit.
@@ -168,6 +180,7 @@ function collect({ sessionBase = null } = {}) {
     base_source: baseSource,
     head,
     sync_ignore: ignoreDirs,
+    auto_apply: autoApply(),
     ignored,
     lag,
     lag_limit: LAG_LIMIT,
@@ -200,4 +213,4 @@ function main() {
 }
 
 if (require.main === module) main();
-module.exports = { collect, Exit, LAG_LIMIT, mentions: (impl, file) => loadTreeLib().mentions(impl, file) };
+module.exports = { collect, Exit, LAG_LIMIT, autoApply, loadTreeLib,mentions: (impl, file) => loadTreeLib().mentions(impl, file) };

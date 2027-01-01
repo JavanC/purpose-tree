@@ -13,6 +13,7 @@ const { collectNodes } = require(path.join(lib, 'tree.cjs'));
 const { locate } = require(path.join(lib, 'locate.cjs'));
 const { readPending } = require(path.join(lib, 'pending.cjs'));
 const { WORK_FILE, editWork } = require(path.join(lib, 'workfile.cjs'));
+const { NO_PURPOSE } = require(path.join(lib, 'contract.cjs'));
 
 const TRIGGERS = ['hook', 'schedule', 'script', 'checklist', 'memory'];
 const MAX_CANDIDATES = 3;
@@ -63,6 +64,7 @@ function validateIntake(input, { ids, drafts }) {
     verify,
     premortem: strList(input.premortem, 'premortem', { min: 1 }),
   };
+  if (rec.id === NO_PURPOSE) throw new BadInput(`id "${NO_PURPOSE}" is for the tasks that serve no purpose (tasks.cjs bind --intake ${NO_PURPOSE}); give this intake another id`);
   if (input.tasks !== undefined) rec.tasks = strList(input.tasks, 'tasks');
   return rec;
 }

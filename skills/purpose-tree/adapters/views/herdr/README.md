@@ -78,6 +78,13 @@ In [the full guide](../../../references/herdr-panel.md), for you or your agent:
 - [Stop the background job, or find its errors](../../../references/herdr-panel.md#the-background-job)
 - [What the installer changes and refuses](../../../references/herdr-panel.md#the-installer)
 
+## Talk to the agent
+
+A task or a card whose data names an open agent has a **Talk** button that goes to it, and **Back** returns. The data
+view.cjs writes names no agent: your own writer adds `agent` and `back`
+([the fields](../../../references/contract.md#the-view-json)). For a key, add `"<key>": "purpose-tree.back"` to
+`~/.config/herdr-app/keys.json`.
+
 ## Cards from other mods
 
 Another Herdr mod can add its own decision cards, for example from a team's board. They look the same, but a press

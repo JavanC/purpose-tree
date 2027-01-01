@@ -6,6 +6,9 @@
 // One number for the three files: the task snapshot, the check results and the view json.
 const SCHEMA_VERSION = 1;
 const STATES = ['active', 'waiting', 'idle', 'done'];
+// In place of a node id: the human said that this task serves no purpose of the tree. Not the same as no node, which
+// is a task still to sort out. A tree that has a node with this id keeps it: the node wins.
+const NO_PURPOSE = 'none';
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 
 // A file from before there was a version is version 1. A later one is read, and said in `warnings`.
@@ -44,4 +47,4 @@ function validateSnapshot(doc, warnings) {
   return tasks;
 }
 
-module.exports = { SCHEMA_VERSION, STATES, checkVersion, checkTask, fromSnapshot, validateSnapshot };
+module.exports = { SCHEMA_VERSION, STATES, NO_PURPOSE, checkVersion, checkTask, fromSnapshot, validateSnapshot };

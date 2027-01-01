@@ -7,7 +7,7 @@
 // The purpose is a label named "<node id>" or "<node id>·<anything>". GitHub has no groups of labels: a label is a
 // purpose when the id in its name is in the tree.
 const path = require('path');
-const { labelNode } = require(path.join(__dirname, '..', 'common.cjs'));
+const { labelNode, NO_PURPOSE } = require(path.join(__dirname, '..', 'common.cjs'));
 const { UNKNOWN } = require(path.join(__dirname, '..', 'shell.cjs'));
 const { same, settings, client } = require(path.join(__dirname, 'api.cjs'));
 const { newIssue } = require(path.join(__dirname, 'gh.cjs'));
@@ -20,9 +20,10 @@ function toTask(n, s, nodes) {
   // Statuses are in public preview: a repository without them answers null, and started_labels does the same work.
   const started = (n.status && n.status.category === 'started') || s.started.some(has);
   const state = n.state === 'closed' ? 'done' : s.waiting && has(s.waiting) ? 'waiting' : started ? 'active' : 'idle';
+  const named = labels.map(labelNode);
   // GitHub links "GH-12" as it does "#12", which a shell takes for a comment. Without the repository's name: that can
   // change, and decision cards and the work file keep the id.
-  return { id: `GH-${n.number}`, title: n.title || '', node: labels.map(labelNode).find((id) => nodes.includes(id)) || null, state,
+  return { id: `GH-${n.number}`, title: n.title || '', node: named.find((id) => nodes.includes(id)) || named.find((id) => id === NO_PURPOSE) || null, state,
     due: n.milestone && n.milestone.due_on ? String(n.milestone.due_on).slice(0, 10) : null, url: n.html_url || null };
 }
 

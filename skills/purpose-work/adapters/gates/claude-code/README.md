@@ -7,6 +7,13 @@ the agent is told which nodes it can choose from.
 
 Only the label or field counts. A purpose written in the description does not.
 
+**It works in Claude Code only.** In another agent nothing is blocked. Nor are tasks in the local work file: only
+Linear, Asana and GitHub have a call to stop.
+
+**A task that serves no purpose, on purpose** gets the label or option `none` (or `none·<suffix>`) and goes through. That is the human's call, never
+the agent's. Make the label once in your tracker (on Linear in the Purpose group, on Asana as an option of the purpose
+field), then run `/pt-plant`: it puts the id in the config, for calls that name labels by id.
+
 ## Set up
 
 `/pt-plant` does this for the project it runs in: it adds the hook to `.claude/settings.json`, leaves the rest of
@@ -73,7 +80,7 @@ Which config decides:
 
 - Through: updates (a Linear call with an `id`, or the `UpdateIssue` tool), other projects, a milestone not in
   `linear.milestones` when that is set, other tools, a repo with no tree or no
-  tracker config, a payload that is not JSON.
+  tracker config, a payload that is not JSON, a task marked `none`.
 - Through: everything when the config names `local`. The gate guards only the tracker in the config.
 - Blocked, with the reason: a create call in a repo whose `purpose-tree.tracker.json` does not parse,
   names an unknown tracker or misses the project, or whose tree does not parse. A broken setup is

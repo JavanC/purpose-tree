@@ -37,19 +37,35 @@ if [[ "$run" == waiting\ * ]]; then next="A person has to approve it (Review dep
 else next="Workflow run: ${run:-none found}. Fix it, then: gh run rerun <run id> --repo $REPO, and this script again"; fi
 report npm "$npm" "$VERSION" "$next"
 
-# A home of its own: the installed skills on this machine stay as they are.
+# As a stranger's agent installs it: a home of its own (the installed skills on this machine stay as they are), an
+# empty folder, the newest CLI. No -y after `add`, which goes past the security check of skills.sh, and none of the
+# settings that turn that check off.
 cache=$(npm config get cache)
 mkdir -p "$TMP/home" "$TMP/project"
-(cd "$TMP/project" && HOME="$TMP/home" npm_config_cache="$cache" DISABLE_TELEMETRY=1 GIT_TERMINAL_PROMPT=0 npx -y skills add "$REPO" -y) > "$TMP/npx" 2>&1 < /dev/null
+(cd "$TMP/project" && unset DISABLE_TELEMETRY DO_NOT_TRACK && HOME="$TMP/home" npm_config_cache="$cache" GIT_TERMINAL_PROMPT=0 npx -y skills@latest add "$REPO") > "$TMP/npx" 2>&1 < /dev/null
+installed=$?
 files=("$TMP"/project/.agents/skills/*/SKILL.md(N))
-if (( $#files )); then
+have=(${files:h:t}); want=("$DEV"/skills/*/SKILL.md(N:h:t)); lacking=(${want:|have})
+blocked=$(grep -m1 SKILLS_AUDIT_BLOCKED "$TMP/npx") || blocked=""
+next="Is the release commit on the public repo's main? Install log: npx skills@latest add $REPO"
+# Files that are there say nothing when the install itself failed.
+if [[ -n "$blocked" ]]; then
+  skills="not installed ($blocked)"
+  next="skills.sh scans again on its own time, so this can still be about the version before; the findings are at https://skills.sh/$REPO. Run this again later; while it stays, fix what they name"
+elif (( installed != 0 || ! $#files )); then
+  skills="not installed ($(tail -1 "$TMP/npx"))"
+elif (( $#lacking )); then
+  skills="not installed: ${(j:, :)lacking}"
+else
   skills=$(node -e '
     const version = (f) => (require("fs").readFileSync(f, "utf8").split(/^---$/m)[1].match(/^metadata:\n {2}version: "(.+)"$/m) || [])[1] || "no version";
     console.log([...new Set(process.argv.slice(1).map(version))].join(", "));' $files)
-else
-  skills="nothing installed ($(tail -1 "$TMP/npx"))"
 fi
-report skills "$skills" "$VERSION" "Is the release commit on the public repo's main? Install log: npx skills add $REPO"
+report skills "$skills" "$VERSION" "$next"
+# The CLI installs also when it got no answer from skills.sh, and then nobody knows what a user will see.
+if (( $#files )) && ! grep -q 'Security Risk Assessments' "$TMP/npx"; then
+  report "security check" "" "passed" "The install went through without it. Run this again when skills.sh answers"
+fi
 
 if (( $#missing )); then echo "$VERSION is not fully out; missing: ${(j:, :)missing}"; exit 1; fi
 echo "$VERSION is out: GitHub, npm and npx skills add ($#files skills) all have it"

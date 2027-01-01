@@ -47,6 +47,9 @@ realized_by:
 - An object without `purpose` is an error: it is neither kind.
 - All items are needed together (AND). Alternatives (OR) are not modeled yet.
 - A single implementation may be written as a plain string instead of a list.
+- `purpose-review` reports a file path in an implementation that is not in the repo. Write what is in another repo or
+  service after `external:` (or `外部：`): `the sync job; external: infra repo, jobs/sync.yaml`. What follows, up to the next
+  semicolon, `。` or line, is not looked for.
 
 ## `health_check` must fail on missing data (and prove it)
 
@@ -75,7 +78,8 @@ health_check:
   fails_when: ": > data/log.jsonl"
 ```
 
-`fails_when` must be a string.
+`fails_when` must be a string. Both it and `command` run only after the human agreed to their exact text on this machine
+(`review --run-checks` lists the new and changed ones).
 
 A check a machine cannot run is written as a manual check:
 
@@ -153,11 +157,13 @@ with `--resolve <slug>` (accepted into the tree, or rejected).
 ## `reviewed`: answered suggestions
 
 One entry per suggestion item `purpose-review` showed about the node, so the same
-suggestion is not raised again without new evidence. Block mappings only.
+suggestion is not raised again without new evidence, plus at most one `churn` entry written
+by `purpose-reconcile` (`kept.cjs`): the node's means keep changing and its purpose stays.
+It is asked again once `realized_by` changed 3 more times. Block mappings only.
 
 | Field | Required | Meaning |
 |---|---|---|
-| `kind` | yes | `better_means`, `ticket`, `repeated_work`, `grow_children`, `split`, `merge`, `stale`, or `delete` (recorded on the parent: the deleted node no longer exists to carry it) |
+| `kind` | yes | `better_means`, `ticket`, `repeated_work`, `grow_children`, `split`, `merge`, `stale`, `delete` (recorded on the parent: the deleted node no longer exists to carry it), or `churn` |
 | `said` | yes | One line: what was suggested. |
 | `answer` | yes | `declined` (rejected or unanswered), `kept` (confirmed, no change), or `accepted` |
 | `on` | yes | Date answered, `YYYY-MM-DD`. |

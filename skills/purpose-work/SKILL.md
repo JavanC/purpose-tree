@@ -2,7 +2,7 @@
 name: purpose-work
 description: Before building something new, tie the idea to a purpose in the project's purpose tree, write its three cells (purpose, who/when/trigger, how to verify) and run a pre-mortem. Use when a human says "I want to build/add/change X" or a lead hands over an idea in a project that has purpose-tree.yaml. Also binds tasks to the chosen node and records done work.
 metadata:
-  version: "1.1.0"
+  version: "1.2.0"
 ---
 
 Load the [purpose-tree](../purpose-tree/SKILL.md) skill first; this skill uses its method and scripts.
@@ -97,6 +97,7 @@ node <this-skill>/scripts/tasks.cjs rebind --from draft:<slug> --to <node id>
 ```
 
 - **bind** right after you create a task: it joins that intake's `tasks`, so it is tied to the intake's `chose` (a node, or a draft that is in pending). An unknown intake, a task already bound, or a `chose` that is no longer in the tree is rejected (exit 1).
+- **A task that serves no purpose, on purpose**: only when the human said so. `bind --intake none --task <task id>` needs no intake and no pre-mortem; `done` then leaves nothing to check. In a tracker, give the task the label or option `none`. Never pick it yourself because no node fits: that is a new purpose to draft (Step 2), or a question.
 - **Commits carry the task**: end every commit message of the task with a trailer line `Purpose-Task: <task id>` (e.g. `Purpose-Task: T-12`). `purpose-reconcile` finds the commits only through it. A branch for unmerged work starts with the task id (`T-12-login-retry`).
 - **done** when the task is finished: writes `done` (task, node, date) and `awaiting_check` (node, since). `purpose-review --run-checks` runs the node's check and clears `awaiting_check` (a node with no check keeps it until the human answers); `purpose-reconcile` reads `done` and clears it once a human answered. A task bound to a draft cannot be done: rebind first. A second `done` of the same task is rejected while its `done` entry is still in the file; once `purpose-reconcile` cleared it, the task counts as new work.
 - **rebind** after `purpose-review` promotes a draft (or the human picks another node): moves every intake whose `chose` is `--from` to `--to`, which must be a node in the tree. Nothing bound to `--from`, or a `--to` that is not in the tree, is rejected and the file stays as it was.
@@ -119,7 +120,8 @@ chosen in Step 2.
   reads. Tokens come from env vars only (`LINEAR_API_KEY`, `ASANA_TOKEN`, `PURPOSE_TREE_GITHUB_TOKEN`). Exit 0 written, 1 config or fetch
   error, 2 no tree, 3 no tracker config, 4 tree unparseable.
 - `adapters/gates/claude-code/gate.cjs` is a Claude Code PreToolUse hook: it blocks a new Linear, Asana or GitHub task
-  in the configured project whose purpose field names no node of the tree. Setup: `adapters/gates/claude-code/README.md`.
+  in the configured project whose purpose field names no node of the tree (`none` passes). In other agents, and for tasks in the
+  local work file, nothing is blocked. Setup: `adapters/gates/claude-code/README.md`.
 - One project, or tasks created only from inside each project's own folder: the config stays at each repo's
   root and the hook in that project's `.claude/settings.json`. Nothing more is needed.
 - Tasks for several projects created from one place (a lead agent, a notes repo): suggest one shared config

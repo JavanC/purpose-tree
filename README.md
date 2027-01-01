@@ -64,13 +64,15 @@ Swap either side: where tasks live, and how you look at them.
 | [Terminal: `view.cjs`](skills/purpose-tree/adapters/views/cli/README.md) | [herdr panel](skills/purpose-tree/adapters/views/herdr/README.md) |
 |---|---|
 | ![The terminal view: the purpose tree with the tasks, health and stale data under each purpose](docs/images/view-demo.png) | ![The herdr panel: projects in the side panel, one open with its purposes, tasks and a decision card](skills/purpose-tree/adapters/views/herdr/preview.png) |
-| Prints the whole tree in a terminal: the tasks under each purpose, the health check results, and a mark on any data that is old. | The tree in a side panel next to your agents: the tasks under each purpose, which are in progress, and which wait on your decision. |
+| Prints the whole tree in a terminal: the tasks under each purpose, the health check results, and a mark on any data that is old. Tell your agent: "print the purpose tree". | The tree in a side panel next to your agents: the tasks under each purpose, which are in progress, and which wait on your decision. |
 
 ## Purposes and implementations
 
 Every purpose in the tree lists the implementations that realize it today: code, services or tools.
 
-Before you build anything, ask which purpose it serves. `/pt-grow` maps your idea to a purpose in the tree, then ties the task to it; if nothing fits, it writes a draft purpose for you to confirm. A task tied to no purpose shows up on its own line, like `T-30` in the picture above.
+Before you build anything, ask which purpose it serves. `/pt-grow` maps your idea to a purpose in the tree, then ties the task to it; if nothing fits, it writes a draft purpose for you to confirm. A task tied to no purpose shows up on its own line, like `T-30` in the picture above. One that should have none gets the mark `none`: it is then listed apart, and nobody is asked about it again.
+
+**Blocking a new task that names no purpose works in Claude Code only**, and only for tasks in Linear, Asana or GitHub. In other agents, and with the local work file, nothing is blocked: the task shows up on that line instead.
 
 Tasks stay in the tool you already use:
 
@@ -141,14 +143,28 @@ The six blocks:
 - **`purpose-plant`** (`/pt-plant`): plants the first tree in a project that has none. It asks for the root purpose in an empty project, or drafts a tree from the existing code for you to confirm. Then it sets up the task tool, the gate and the panel you choose. It also rebuilds a tree that no longer parses.
 - **`purpose-work`** (`/pt-grow`): before work starts, maps the idea to a purpose, writes down what it is for, what triggers it and how to verify it, runs a pre-mortem, and ties the tasks to the purpose. The work record is `purpose-tree.work.yaml`.
 - **`purpose-decide`**: when the work waits on your decision, makes a decision card: what to decide, and one line of cost per option. Answer in the chat, or on the card in the Herdr panel: the answer goes in `purpose-tree.work.yaml`, and the agents Herdr has open in that repo are told.
-- **`purpose-reconcile`** (`/pt-tend`): at the end of a session, looks at the code that changed, proposes updates to the purposes' implementations, and flags changes that serve no purpose. With nothing to ask it stays quiet and prints a one-line summary; an agent with nobody to ask hands the questions to whoever dispatched it.
-- **`purpose-review`** (`/pt-prune`): reviews the whole tree for gaps, paths that no longer exist, nodes left too long, failing health checks, better ways to realize a purpose, and nodes that should split, merge or grow children. The result is one list, top down, at most 10 items. Promoting drafts, and adding, changing or deleting purposes, happen here too.
+- **`purpose-reconcile`** (`/pt-tend`): at the end of a session, looks at the code that changed, proposes updates to the purposes' implementations, and flags changes that serve no purpose. With nothing to ask it stays quiet and prints a one-line summary; an agent with nobody to ask hands the questions to whoever dispatched it. A "keep this purpose" answer is remembered until its implementations changed 3 more times. If you would rather not approve implementation updates one by one, put `{"auto_apply": true}` in `~/.config/purpose-tree/reconcile.json` (off by default): the agent then edits `realized_by` itself and shows how to undo it; purposes still change only when you say so.
+- **`purpose-review`** (`/pt-prune`): reviews the whole tree for gaps, paths that no longer exist, nodes left too long, failing health checks, better ways to realize a purpose, and nodes that should split, merge or grow children. The result is one list, top down, at most 10 items. Promoting drafts, and adding, changing or deleting purposes, happen here too. Health checks are commands written in the tree: a new or changed one is shown to you first, and runs only after you agree.
 
 Purposes, at any level, change only when you confirm them; the AI proposes implementations. Answers to review suggestions are kept under each node's `reviewed`, so the same suggestion is not asked again.
 
 ---
 
 ## What's New
+
+### v1.2.0
+
+- **Health checks ask before they run.** A check is a shell command in the tree, and the tree may come from somebody else's repo. `review.cjs --run-checks` now lists every new or changed command and runs it only after you agree; your agent shows you the list. **The first review after this update asks once for the checks you have.** With nobody to ask, as in CI, they do not run until somebody passes `--approve <code>` on that machine; the exit code stays 0, so a CI job has to treat the status `needs_approval` as not passed. A check also gets only basic environment variables now; name others with `--pass-env`
+- **Installing the Herdr panel stays inside its folder.** `install.cjs --layout` takes only the plain name of a layout, and refuses a layout file that links to somewhere else
+- **Tasks with no purpose, on purpose.** Give such a task the label or option `none` (`tasks.cjs bind --intake none` for the local work file): the gate lets it in, and it is listed apart from the tasks to sort out. Agents use it only when you say so
+- **The terminal view shows tasks with no date.** Tasks in the local work file always show, and when no task has a date, all do. Ask your agent: "print the purpose tree"
+- **Talk and Back on the panel.** When your data names the agent on a task or a card, a button goes to it, and another brings you back. The data the skills write names none: [contract](skills/purpose-tree/references/contract.md), "The view json", says how to add it
+- **Cards of other Herdr mods hang under the purpose they name**, when they have no task in a tree
+- **The panel keeps itself up to date**: it refreshes on a fixed period, and a lock left by a job that was cut off expires after five minutes
+- **Fewer questions after the work.** "Keep this purpose" is remembered, and `auto_apply` (off by default) lets the agent update implementations without asking ([`purpose-reconcile`](#skills))
+- **Fewer false "missing path" reports.** Full-width punctuation such as `，` and `（` ends a file name, and what you write after `external:` in an implementation, up to the next semicolon, is not looked for
+- **You have the Herdr panel?** Run `/pt-plant` again after the update: the old panel does not show the tasks marked `none`
+- The README says where the gate works: in Claude Code, for tasks in Linear, Asana or GitHub
 
 ### v1.1.0
 

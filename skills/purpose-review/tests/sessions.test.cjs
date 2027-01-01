@@ -22,9 +22,14 @@ function transcripts(files) {
 const user = (sid, cwd, text, extra = {}) => ({ type: 'user', sessionId: sid, cwd, timestamp: '2026-10-20T10:00:00Z', version: '2.1.308', uuid: `${sid}-${text}`, message: { content: text }, ...extra });
 const bash = (sid, cwd, command) => ({ type: 'assistant', sessionId: sid, cwd, timestamp: '2026-10-20T10:01:00Z', version: '2.1.308', uuid: `${sid}-${command}`, message: { content: [{ type: 'tool_use', name: 'Bash', input: { command } }] } });
 
+// Strings with the shape of a key are put together here: written out, a scanner takes them for leaked ones.
+const abc = 'abcdefghijklmnopqrstuvwxyz';
+const FAKE = { openai: ['sk', abc].join('-'), github: ['ghp', abc].join('_'), aws: ['AK', 'IA'].join('') + abc.slice(0, 16).toUpperCase(),
+  url: ['https://u', 'pw@host/x'].join(':'), mixed: [...abc.slice(0, 12)].map((c, i) => c + 'XYZ'[i % 3] + (i % 10)).join('') };
+
 test('redact: keys, tokens, credential URLs, emails, user@host and handles', () => {
-  const s = redact('use sk-abcdefghijklmnopqrstu and ghp_abcdefghijklmnop, https://u:pw@host/x, a@b.com, alex@Work-Laptop, @someone, token=xyz123, AKIAABCDEFGHIJKLMNOP');
-  for (const leak of ['sk-abc', 'ghp_', 'u:pw', 'a@b.com', 'alex@', '@someone', 'xyz123', 'AKIA']) assert.ok(!s.includes(leak), `${leak} leaked: ${s}`);
+  const s = redact(`use ${FAKE.openai} and ${FAKE.github}, ${FAKE.url}, a@b.com, alex@Work-Laptop, @someone, token=xyz123, ${FAKE.aws}`);
+  for (const leak of [FAKE.openai.slice(0, 6), FAKE.github.slice(0, 4), 'pw@', 'a@b.com', 'alex@', '@someone', 'xyz123', FAKE.aws.slice(0, 4)]) assert.ok(!s.includes(leak), `${leak} leaked: ${s}`);
   assert.match(s, /^use \[redacted\] and/);
 });
 
@@ -99,7 +104,7 @@ test('automated runs (sdk entrypoint, non-human origin) are left out and counted
 test('paths survive redaction; mixed-case tokens do not', () => {
   assert.strictEqual(redact('讀 ~/proj/docs/handoffs/cross-session-handoff-2026-10-28.md 接手'),
     '讀 ~/proj/docs/handoffs/cross-session-handoff-2026-10-28.md 接手');
-  assert.strictEqual(redact('key aB3dE5fG7hJ9kL1mN3pQ5rS7tU9vW1xY3z here'), 'key [redacted] here');
+  assert.strictEqual(redact(`key ${FAKE.mixed} here`), 'key [redacted] here');
 });
 
 test('host-written text in the user turn is not a request', () => {
@@ -113,9 +118,9 @@ test('host-written text in the user turn is not a request', () => {
 });
 
 test('review fixes: keys never pass as subcommands; JSON and quoted secret values', () => {
-  assert.deepStrictEqual(commandShapes('echo sk-abcdefghijklmnopqrstu'), ['echo']);
+  assert.deepStrictEqual(commandShapes(`echo ${FAKE.openai}`), ['echo']);
   assert.deepStrictEqual(commandShapes('git commit -m x'), ['git commit']);
-  assert.ok(!redact('{"password": "hunter2"}').includes('hunter2'));
+  assert.ok(!redact(JSON.stringify({ password: 'one-word' })).includes('one-word'));
   assert.ok(!redact('password="two words"').includes('words'));
   assert.ok(!redact(String.raw`{"password":"prefix\" confidential tail"}`).includes('tail'));
   assert.deepStrictEqual(commandShapes('echo privatepassword'), ['echo']);

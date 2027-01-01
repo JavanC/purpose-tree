@@ -2,7 +2,9 @@
 'use strict';
 // review.cjs — collect the facts for a full purpose-tree review. With no tree it prints
 // `mode: no_tree` (building one is purpose-plant). Zero dependencies. Run at the repo root.
-// Usage: review.cjs [--run-checks] [--stale-days N] [--days N] [--sessions]
+// Usage: review.cjs [--run-checks [--approve CODE] [--pass-env A,B]] [--stale-days N] [--days N] [--sessions]
+//          A health check that is new or changed is listed and not run until a person agreed (approve.cjs): typed in a
+//          terminal, or --approve with the code of that list. --pass-env: more environment variables for the checks.
 //        review.cjs --node <id>   only that node's facts; never runs checks, never clears awaiting_check
 //        review.cjs --record <answers.json | ->
 // Output: JSON on stdout. Exit 0 = ok, 3 = setup problem, 4 = the tree does not parse
@@ -28,6 +30,7 @@ const { setField, confirmNodes } = require(path.join(LIB, 'edit.cjs'));
 const { readPending, PENDING_FILE } = require(path.join(LIB, 'pending.cjs'));
 const { inventory, intentDocs, tracked } = require(path.join(LIB, 'inventory.cjs'));
 const { readWork, dropEntries, withLock, WORK_FILE } = require(path.join(LIB, 'workfile.cjs'));
+const { settle, shown, environment, notPassed } = require('./approve.cjs');
 
 function git(args) {
   return execFileSync('git', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: 512 * 1024 * 1024 }).trim();
@@ -37,19 +40,15 @@ function git(args) {
 // with it applied the same command must exit non-zero. If it still exits 0, it is a false green.
 // Env form: whitespace-separated NAME=value tokens (no quoting). Token split, not one regex: no backtracking.
 const envTokens = (s) => { const t = s.trim().split(/\s+/); return t.every((x) => /^[A-Za-z_][A-Za-z0-9_]*=\S*$/.test(x)) ? t : null; };
-function runSh(command, cwd, env) {
-  const r = spawnSync('sh', ['-c', command], { encoding: 'utf8', timeout: 30000, cwd, env: env ? { ...process.env, ...env } : process.env });
+function runSh(command, env, cwd) {
+  const r = spawnSync('sh', ['-c', command], { encoding: 'utf8', timeout: 30000, cwd, env });
   return { exit: r.status, timed_out: r.error ? r.error.code === 'ETIMEDOUT' : false, error: r.error && r.error.code !== 'ETIMEDOUT' ? r.error.message : null, output: ((r.stdout || '') + (r.stderr || '')).trim().slice(-300) };
 }
 // Negative run. The check must pass in the copy first (control), so a failure afterwards is
 // caused by fails_when and not by the copy missing .git, node_modules or a symlink target.
-function negativeRun(command, failsWhen) {
+function negativeRun(command, failsWhen, env) {
   const tokens = envTokens(failsWhen);
-  if (tokens) {
-    const env = {};
-    for (const kv of tokens) env[kv.slice(0, kv.indexOf('='))] = kv.slice(kv.indexOf('=') + 1);
-    return runSh(command, process.cwd(), env);
-  }
+  if (tokens) return runSh(command, { ...env, ...Object.fromEntries(tokens.map((kv) => [kv.slice(0, kv.indexOf('=')), kv.slice(kv.indexOf('=') + 1)])) });
   // A command: apply it, then the check, in a throwaway copy so project files are never touched.
   // Only regular files and directories are copied: a symlink would lead back to the real data.
   const tmp = fs.mkdtempSync(path.join(require('os').tmpdir(), 'purpose-negctl-'));
@@ -64,11 +63,11 @@ function negativeRun(command, failsWhen) {
         },
       });
     } catch (e) { return { exit: null, error: 'copy failed: ' + e.message.split('\n')[0], output: '' }; }
-    const control = runSh(command, tmp);
+    const control = runSh(command, env, tmp);
     if (control.exit !== 0) return { ...control, error: 'check fails in the copy even before fails_when (needs .git, node_modules or a symlink?)' };
-    const setup = runSh(failsWhen, tmp);
+    const setup = runSh(failsWhen, env, tmp);
     if (setup.exit !== 0) return { ...setup, setup_failed: true };
-    return runSh(command, tmp);
+    return runSh(command, env, tmp);
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }
@@ -90,7 +89,8 @@ function stockOnly(nodes) {
     .map((n) => ({ id: n.id, metrics: n.node.metrics.map((m) => String(m.name)) }));
 }
 
-function checkFacts(id, hc, run, active) {
+// The check as the tree has it. Without a status: a command that --run-checks may run.
+function checkFacts(id, hc, active) {
   if (hc.kind === 'manual') {
     const m = manualCheck(hc, Date.now());
     return { id, kind: 'manual', owner: hc.owner || null, last_run: String(hc.last_run || '') || null, ...m,
@@ -100,18 +100,25 @@ function checkFacts(id, hc, run, active) {
   const c = { id, kind: 'command', command: String(hc.command) };
   if (typeof hc.fails_when !== 'string' || !hc.fails_when.trim()) { c.status = 'no_check'; return c; }
   c.fails_when = hc.fails_when;
-  if (!run) return c;
-  const p = runSh(c.command);
+  return c;
+}
+
+function runCheck(c, env) {
+  const p = runSh(c.command, env);
   c.exit = p.exit;
   c.timed_out = p.timed_out;
   c.output = p.output;
-  if (p.exit !== 0) { c.status = 'failing'; return c; }
-  const neg = negativeRun(c.command, c.fails_when);
+  if (p.exit !== 0) { c.status = 'failing'; return; }
+  const neg = negativeRun(c.command, c.fails_when, env);
   c.negative_exit = neg.exit;
   c.negative_output = neg.output;
   if (neg.setup_failed || neg.timed_out || neg.error || neg.exit === null) c.status = 'negative_error';
   else c.status = neg.exit === 0 ? 'false_green' : 'ok';
-  return c;
+}
+// A failure may say nothing about the project: the check wanted a variable that it was not given (--pass-env).
+function explain(c, env) {
+  const names = c.status === 'ok' ? [] : notPassed(c.command, env);
+  if (names.length) c.not_passed = names;
 }
 
 const COARSE_MIN_AREAS = 3;
@@ -281,6 +288,9 @@ function main() {
   if (nodeFlag && (!onlyNode || onlyNode.startsWith('--'))) { console.error('Usage: review.cjs --node <id>'); process.exit(1); }
   if (onlyNode && !nodes.some((n) => n.id === onlyNode)) { console.error(`node "${onlyNode}" not found in ${tree}`); process.exit(1); }
   const runChecks = process.argv.includes('--run-checks') && !onlyNode;
+  const approve = process.argv.includes('--approve') ? String(arg('--approve') || '') : null;
+  const passEnv = process.argv.includes('--pass-env') ? String(arg('--pass-env') || '').split(',') : [];
+  if (!passEnv.every((n) => /^[A-Za-z_][A-Za-z0-9_]*$/.test(n))) { console.error('Usage: review.cjs --run-checks --pass-env NAME[,NAME] (names only, no values)'); process.exit(1); }
   const hist = nodeHistory(tree, { now });
   const ageDays = (id) => (hist[id] && hist[id].last_changed ? Math.floor((now - hist[id].last_changed) / 86400000) : null);
 
@@ -296,7 +306,7 @@ function main() {
   const repoName = path.basename(process.cwd());
   for (const n of nodes) {
     for (const impl of n.impls) {
-      for (const t of pathTokens(impl, repoName)) {
+      for (const t of pathTokens(impl, repoName, { exists: (p) => resolve(p, files) !== null })) {
         const hit = resolve(t, files);
         if (!hit) { missing.push({ id: n.id, path: t }); continue; }
         mentioned.add(hit.split('/')[0]);
@@ -353,8 +363,17 @@ function main() {
   for (const n of nodes) {
     const hc = n.node.health_check;
     if (!hc || typeof hc !== 'object') continue;
-    const c = checkFacts(n.id, hc, runChecks, n.node.status !== 'paused' && n.node.status !== 'planned');
+    const c = checkFacts(n.id, hc, n.node.status !== 'paused' && n.node.status !== 'planned');
     if (c) checks.push(c);
+  }
+  let toApprove = null;
+  if (runChecks) {
+    const list = checks.filter((c) => !c.status);
+    let agreed;
+    try { agreed = settle(process.cwd(), list, approve); } catch (e) { console.error(e.message); process.exit(1); }
+    const env = environment(passEnv);
+    for (const c of list) if (agreed.may(c)) { runCheck(c, env); explain(c, env); } else c.status = 'needs_approval';
+    if (agreed.waiting.length) toApprove = { code: agreed.code, commands: shown(agreed.waiting) };
   }
 
   // What purpose-work left to verify (purpose-tree.work.yaml `awaiting_check`). A node with a health_check
@@ -368,6 +387,7 @@ function main() {
     const base = { node, since: w.since === undefined ? null : String(w.since) };
     if (node === null || !byId.has(node)) return { ...base, unknown: true };
     if (!c || c.status === 'no_check') return { ...base, no_check: true };
+    if (c.status === 'needs_approval') return { ...base, kind: c.kind, status: c.status, uncleared: true };
     if (c.status === 'manual_never_run') return { ...base, kind: 'manual', status: c.status, uncleared: true };
     // A manual check counts only if it was run after the work: a last_run before `since`, or one that is no date, says nothing about it.
     if (c.kind === 'manual' && (c.days_since_run === null || (base.since && c.last_run < base.since))) return { ...base, kind: 'manual', status: 'manual_before_work', uncleared: true };
@@ -510,6 +530,7 @@ function main() {
     stale,
     stale_days: staleDays,
     health_checks: checks,
+    ...(toApprove ? { checks_to_approve: toApprove } : {}),
     awaiting,
     nodes: shape,
     window_days: days,

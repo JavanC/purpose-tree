@@ -71,6 +71,12 @@ node "$PT/adapters/views/cli/view.cjs" --json --all --tasks tasks.json > ~/.conf
 - [停掉背景工作、看它的錯誤](../../../references/herdr-panel.md#the-background-job)
 - [安裝程式會改什麼、不會動什麼](../../../references/herdr-panel.md#the-installer)
 
+## 去找 agent 談
+
+資料裡寫了 agent、而那個 agent 還開著的票或卡，會多一個「去談」，點了切過去；「回主管」切回來。`view.cjs` 寫的資料沒有
+agent：要你自己產資料的程式加上 `agent` 與 `back`（[欄位](../../../references/contract.md#the-view-json)，英文）。要用快捷鍵，
+在 `~/.config/herdr-app/keys.json` 加 `"<鍵>": "purpose-tree.back"`。
+
 ## 別的 mod 的卡
 
 別的 Herdr mod 可以加上自己的決策卡，例如來自團隊的 board。卡長得一樣，但按下去會交給那個 mod 處理。想寫這樣的 mod，看[格式](../../../references/herdr-panel.md#cards-from-other-mods)（英文）。

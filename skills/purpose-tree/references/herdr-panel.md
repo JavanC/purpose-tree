@@ -17,6 +17,9 @@ an English and a Chinese version, listed below. If you cannot tell which one the
 | **Paused**, **Planned** | **暫停**, **計畫** | Tag after a purpose. |
 | **Never run**, **Check overdue**, **No reminder** | **從沒跑過**, **檢查逾期**, **沒寫誰提醒** | Tag after a purpose or a project's name ([below](#what-do-the-tags-about-a-check-mean)). |
 | **Other…**, **Details** | **其他…**, **細節** | On a decision card. |
+| **Talk** | **去談** | On a task or a card: goes to the agent that is on it. Only while that agent is open. |
+| **Back** | **回主管** | Next to the tabs, while another agent is in front: returns. |
+| **Could not go there: …** | **沒有切過去：…** | A line near the bottom: the program named for Talk failed; the line says why. |
 | **Other thoughts, Enter to send** | **其他想法，Enter 送出** | In the text box that **Other…** opens. |
 | **Record the answer: …** | **記下答案：…** | The command that records the answer, when the panel cannot do it itself. |
 | **… answered: …, waiting for an agent to take it** | **… 已答：…，等接手** | A line near the bottom: a card you answered, until an agent takes the answer. |
@@ -31,6 +34,7 @@ an English and a Chinese version, listed below. If you cannot tell which one the
 | **Unknown node** | **節點不存在** | The same, when the name is not known. |
 | **Needs new purpose** | **需要新目的** | In that list: the task waits on a draft purpose. |
 | **label …, text says … (the label wins)** | **標籤 …，描述寫 …（以標籤為準）** | In that list: the task's label and text name different purposes. |
+| **No purpose, on purpose** | **刻意不掛目的的票** | List at the bottom. |
 
 ## Why is this red?
 
@@ -166,6 +170,7 @@ Each is there only when it has something. Clicking the title opens or folds it.
 |---|---|---|
 | **Cards not tied to a purpose** | Open cards in this tab with no unfinished task in a tree, under their project's name: the card names no task, or its task is finished. A card whose project the panel does not know is listed too, in both tabs, so no card goes missing. Open at first. | The card is answered right there. |
 | **Tasks to sort out** | Tasks of the open project that name no purpose, name one that is not in the tree, wait on a draft purpose, or whose label and text disagree. Folded at first. | Opens the task's link. |
+| **No purpose, on purpose** | Tasks of the open project marked `none`: a person said they serve no purpose of the tree. Nothing to do, so the number is gray. Folded at first. | Opens the task's link. |
 
 ## What does a click do?
 

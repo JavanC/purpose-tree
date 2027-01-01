@@ -366,6 +366,18 @@ test('view_fits_attention: unscheduled idle tasks are not listed or counted by d
   assert.match(render(v), /2 unscheduled hidden \(--all\)/);
 });
 
+test('tasks with no date are seen: the ones bound here always, and all of them when none has a date', () => {
+  const work = 'intake:\n  - id: "g1"\n    chose: "billing"\n    tasks:\n      - "T-4"\n      - "T-8"\n';
+  const bound = repo({ tasks: MIXED, work }).view();
+  assert.deepStrictEqual(node(bound, 'billing').tasks.map((t) => t.id), ['T-4', 'T-8'], 'the work file has no dates: hiding those would hide them for good');
+  assert.strictEqual(bound.hidden, 1, 'T-2 is only in the tracker');
+  const undated = repo({ tasks: fresh([{ id: 'T-1', node: 'retry_ok', state: 'idle' }, { id: 'T-2', state: 'idle' }]) }).view();
+  assert.deepStrictEqual([node(undated, 'retry_ok').tasks.length, undated.unbound.length, undated.hidden], [1, 1, 0]);
+  assert.match(render(undated), /- T-1 {2}idle/);
+  const alone = repo({ work }).cli();
+  assert.match(alone.out, /- T-4 {2}idle\n.*- T-8 {2}idle/, 'without a task file too');
+});
+
 test('view_fits_attention: --all lists them, and every count equals the tasks listed', () => {
   const v = repo({ tasks: MIXED }).view({ all: true });
   assert.strictEqual(v.hidden, 0);

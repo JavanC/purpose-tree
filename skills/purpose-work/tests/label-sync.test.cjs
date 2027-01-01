@@ -393,6 +393,18 @@ test('linear: a purpose that left the tree is reported with its issues; another 
   assert.deepStrictEqual([p.create, p.edit, s.writes], [[], [], []]);
 });
 
+test('a label or option "none" that is there gets into the config, so the gate knows its id; it is not made, and not left over', async () => {
+  const l = linearApi({ labels: [GROUP, label('a', 'root'), label('z', 'none·shelf'), label('y', 'none·till')] });
+  const p = await planL(l, ['root'], {}, linearConfig({ a: 'root' }));
+  assert.deepStrictEqual([p.config.linear.labels, p.create, p.leftover], [{ a: 'root', z: 'none' }, [], []], 'another project\'s is not taken');
+  assert.deepStrictEqual((await planL(l, ['root'], {}, p.config)).leftover, []);
+  const s = asanaApi({ fields: [field({ a: 'root', z: 'none' })] });
+  const q = await planA(s, ['root'], {}, asanaConfig({ a: 'root' }));
+  assert.deepStrictEqual([q.config.asana.options, q.create, q.leftover], [{ a: 'root', z: 'none' }, [], []]);
+  assert.deepStrictEqual((await planA(s, ['root'], {}, q.config)).leftover, []);
+  assert.deepStrictEqual([(await planL(linearApi({ labels: [GROUP, label('a', 'root')] }), ['root'])).create, (await planA(asanaApi({ fields: [field({ a: 'root' })] }), ['root'])).create], [[], []]);
+});
+
 test('linear: rename keeps the label and its suffix; the same call again has nothing to do', async () => {
   const s = linearApi({ labels: [GROUP, label('a', 'root'), label('b', 'find·shelf')], issues: [issue('BK-1', 'b')] });
   const opts = { rename: [['find', 'search']] };

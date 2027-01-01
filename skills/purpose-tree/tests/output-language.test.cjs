@@ -9,8 +9,11 @@ const path = require('path');
 
 const SKILLS = path.join(__dirname, '..', '..');
 const PANEL = path.join('views', 'herdr') + path.sep;
-// Words a script reads in what people wrote (a metric's `healthy`), not words it prints.
-const READS = new Map([[path.join('purpose-review', 'scripts', 'review.cjs'), /每|率|比例/g]]);
+// Words and marks a script reads in what people wrote (a metric's `healthy`, an implementation), not words it prints.
+const READS = new Map([
+  [path.join('purpose-review', 'scripts', 'review.cjs'), /每|率|比例/g],
+  [path.join('purpose-tree', 'scripts', 'tree.cjs'), /外部|[，。、；：！？（）「」『』【】《》〈〉]/g],
+]);
 const HAN = /[\p{Script=Han}\u3000-\u303f]/u;
 
 const scripts = (dir) => fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? scripts(path.join(dir, e.name)) : /\.c?js$/.test(e.name) ? [path.join(dir, e.name)] : []));

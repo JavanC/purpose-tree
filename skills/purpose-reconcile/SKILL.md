@@ -2,14 +2,15 @@
 name: purpose-reconcile
 description: At the end of a work session, propose updates to a project's purpose tree so each purpose's realized_by matches what the code now does, and flag changes that serve no purpose. Use when wrapping up a session in a project that has purpose-tree.yaml or architecture.yaml, or when asked to reconcile (formerly "sync") the purpose tree.
 metadata:
-  version: "1.1.0"
+  version: "1.2.0"
 ---
 
 Keep the project's purpose tree in step with its implementations. Uses the
 [purpose-tree](../purpose-tree/SKILL.md) method; read it first if you have not.
 
-You touch `realized_by` and `last_synced`. A `purpose` changes only when the human
-explicitly accepts a session-end review item (step 2b); never edit one on your own.
+You touch `realized_by`, `last_synced`, and the `reviewed` entry that records a "keep"
+answer (step 2b). A `purpose` changes only when the human explicitly accepts a session-end
+review item; never edit one on your own.
 
 ## Steps
 
@@ -51,7 +52,8 @@ explicitly accepts a session-end review item (step 2b); never edit one on your o
    Each `done` task lists the commits whose `Purpose-Task: <task>` trailer names it, and the
    branch (not merged yet) when there is one. Use those commits as the evidence for the task's
    node: a path they added belongs in that node's `realized_by`. A task in `unmatched` has no
-   commit yet; say so, do not guess one from the subject line. After the human answered, remove
+   commit yet; say so, do not guess one from the subject line. One with `no_purpose: true` serves no
+   purpose on purpose: propose nothing for it, and remove it without asking. After the human answered, remove
    the tasks you covered: `done.cjs --clear <task> ...`.
 
 2. **Decide proposals.** Work from that JSON, not from memory of the session. Use the
@@ -87,16 +89,48 @@ explicitly accepts a session-end review item (step 2b); never edit one on your o
    and narrow them to this session using the conversation.
    Raise a **review** item when one of these holds:
    - (a) Several implementations of the same purpose were replaced in this session.
-   - (b) The node is in `churn`: its `realized_by` already changed 3+ times in 30 days.
-     Endless tweaking usually means the purpose is unclear (rabbit-holing).
+   - (b) The node is in `churn`: its `realized_by` already changed 3+ times in 30 days,
+     counted since the last "keep" answer. Endless tweaking usually means the purpose is
+     unclear (rabbit-holing).
    - (c) New functionality fits no purpose and looks like a new direction, not a stray file.
    A review item is a question, not an edit: "Is `<id>` still about '<purpose>'?" or "Is
    this a new purpose, or should it not exist?". If the human answers with a new wording,
    apply it; otherwise change nothing. Use the conversation to judge (a) and (c); do not
    go back to older sessions.
 
+   **Answered "keep"** (the purpose stays as it is)? Record it, so the node is not asked
+   about again until its `realized_by` changed 3 more times:
+
+   ```bash
+   node <this-skill>/scripts/kept.cjs <node-id> ...
+   ```
+
+   This holds for an answer that arrives later too (step 5). `--on YYYY-MM-DD` records an
+   answer given earlier that was only written down elsewhere.
+
+2c. **Only when `auto_apply` is true** in the JSON of step 1 (the user turned it on in
+   `~/.config/purpose-tree/reconcile.json`; off by default, and never turn it on yourself).
+   Skip this step otherwise.
+   - Do not ask about `realized_by` entries to add to or remove from an existing node (a
+     rename is both). Apply them now, whether or not a human is here:
+
+     ```bash
+     echo '{"changes":[{"node":"offline_reading","add":["app/cache/"],"remove":[]}]}' \
+       | node <this-skill>/scripts/apply.cjs [--synced <HEAD commit>]
+     ```
+
+     Show its `purpose-reconcile-applied` lines and its `undo:` line in your output or
+     report: that is how the human overturns it (run `apply.cjs` with the `undo:` input).
+     Pass `--synced` only when nothing is left to ask and `over_limit` is false.
+   - A review item you would answer "keep" is not asked: run `kept.cjs <node-id> --by agent`
+     and show one line, `<id>: kept — <why>`.
+   - Still ask (step 4): gaps, which purpose a path serves when you are not sure, coarse
+     matches, and every review item where the purpose may need new wording or a purpose
+     should be added or removed. These are the human's.
+
 3. **If there is nothing to show (no proposal, gap or review): say nothing.** Skip
-   step 5 and leave the tree file untouched; print the summary line.
+   step 5 and make no further edit to the tree file; print the summary line. What step 2c
+   applied or recorded is shown, but does not count in the summary line.
 
 4. **Otherwise ask once.** One numbered list, then one question:
 
@@ -139,7 +173,7 @@ explicitly accepts a session-end review item (step 2b); never edit one on your o
    **Answers to a pending block** (from a lead, or any session that finds
    `purpose-tree.pending.yaml`; the file holds the proposals as asked): check that `repo:` and `tree:` name this
    project and tree. Apply the accepted items; an item whose path no longer exists or whose
-   node is gone counts as rejected. Set `last_synced` to the block's `last_synced_on_apply`
+   node is gone counts as rejected; run `kept.cjs` (step 2b) for each review answered "keep". Set `last_synced` to the block's `last_synced_on_apply`
    commit (not the current `HEAD`: later commits were not shown to the human); `keep` means
    leave it, and so does a `last_synced` already at or past that commit (never move it back). Then validate as below and print the summary line of step 6, counting the
    block's items. Last, delete the file: `node <purpose-tree-skill>/scripts/pending.cjs --clear`. (`source: work` drafts survive it; reconcile never touches them.)

@@ -8,7 +8,8 @@ const os = require('os');
 const path = require('path');
 const { spawnSync, execFileSync } = require('child_process');
 
-const SCRIPT = path.join(__dirname, '..', 'scripts', 'review.cjs');
+const agreed = require('./agreed.cjs');
+const SCRIPT= path.join(__dirname, '..', 'scripts', 'review.cjs');
 
 const TREE = `version: "3.0"
 root:
@@ -52,6 +53,7 @@ function repo({ work } = {}) {
   if (work !== undefined) write('purpose-tree.work.yaml', work);
   sh('add', '-A'); sh('commit', '-qm', 'init');
   const run = (...args) => {
+    agreed(dir);
     const r = spawnSync('node', [SCRIPT, ...args], { cwd: dir, encoding: 'utf8' });
     let json = null; try { json = JSON.parse(r.stdout); } catch {}
     return { code: r.status, json, stderr: r.stderr };
