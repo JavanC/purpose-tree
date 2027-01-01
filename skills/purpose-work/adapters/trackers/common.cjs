@@ -5,6 +5,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { commandsIn } = require(path.join(__dirname, 'shell.cjs'));
+const { NO_PURPOSE } = require(path.join(__dirname, '..', '..', '..', 'purpose-tree', 'scripts', 'contract.cjs'));
 
 const CONFIG_FILE = 'purpose-tree.tracker.json';
 const LABEL_SEP = '·';
@@ -100,4 +101,4 @@ async function getJson(fetch, url, opts, what, { limit = TIME_LIMIT } = {}) {
 
 const MAX_PAGES = 50;
 
-module.exports = { CONFIG_FILE, LABEL_SEP, ConfigError, KINDS, loadTracker, loads, createTools, isCreateTool, createCommands, createsOf, loadConfig, labelNode, token, getJson, refusal, MAX_PAGES };
+module.exports = { CONFIG_FILE, LABEL_SEP, NO_PURPOSE, ConfigError, KINDS, loadTracker, loads, createTools, isCreateTool, createCommands, createsOf, loadConfig, labelNode, token, getJson, refusal, MAX_PAGES };

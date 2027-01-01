@@ -4,7 +4,7 @@
 // plan() listed; sample() is a create call for checking the gate. The key comes from the environment only.
 const path = require('path');
 const { CONFIG_FILE, LABEL_SEP, labelNode, token, getJson, refusal, MAX_PAGES } = require(path.join(__dirname, '..', 'common.cjs'));
-const { planEdits, inOrder, mapAfter, mapWithout, describeEdit } = require(path.join(__dirname, '..', 'edits.cjs'));
+const { idsOf, planEdits, inOrder, mapAfter, mapWithout, describeEdit } = require(path.join(__dirname, '..', 'edits.cjs'));
 
 const API = 'https://api.linear.app/graphql';
 const KEY_ENV = 'LINEAR_API_KEY';
@@ -157,8 +157,7 @@ async function plan({ config, opts = {}, nodes, env, fetch }) {
     const old = had(node);
     create.push(old ? { name: old.name, node, on: old.id, teamId } : { name: free(node), node, teamId });
   }
-  const ids = Object.fromEntries(e.items.filter((i) => nodes.includes(i.node)).map((i) => [i.id, i.node]));
-  section.labels = { ...mapAfter(known, e.edit), ...ids };
+  section.labels = { ...mapAfter(known, e.edit), ...idsOf(e.items, nodes) };
   const key = teams.find((t) => t.id === teamId);
   return { config: next, create, edit: e.edit, leftover: e.leftover, unlisted: e.unlisted, parentId: parent ? parent.id : null, where: `Linear, ${teamId === null ? 'the whole workspace' : `team ${key ? key.key : teamId}`}`, group };
 }

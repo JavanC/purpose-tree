@@ -43,7 +43,21 @@ esac
   npx: `#!/bin/sh
 [ -n "$FAKE_NPX_DOWN" ] && { echo "clone failed" >&2; exit 1; }
 [ "$HOME" = "$REAL_HOME" ] && { echo "npx ran in the real home" >&2; exit 1; }
+[ -z "$(ls -A)" ] || { echo "npx ran in a folder that is not empty" >&2; exit 1; }
+echo "npx $*" >> "$WORLD/installs"
+src=$4; shift 4
+case " $* " in *" -y "*|*" --yes "*|*" --bypass-audit "*) past=1;; esac # as the real one: these go past the security check
+if [ -d "$src" ]; then # a folder is not looked up
+  [ -n "$FAKE_LOCAL_DOWN" ] && { echo "no skills found" >&2; exit 1; }
+  mkdir -p .agents/skills/a && cp "$src/skills/a/SKILL.md" .agents/skills/a/; exit
+fi
+if [ -z "$DISABLE_TELEMETRY$DO_NOT_TRACK$FAKE_AUDIT_DOWN" ]; then
+  echo "Security Risk Assessments"
+  [ -n "$FAKE_AUDIT" ] && [ -z "$past" ] && { echo "[SKILLS_AUDIT_BLOCKED] Blocked due to critical security audit findings on skills.sh: $FAKE_AUDIT"; exit 1; }
+fi
 mkdir -p .agents/skills/a && git --git-dir="$PUBLIC" show main:skills/a/SKILL.md > .agents/skills/a/SKILL.md
+[ -n "$FAKE_HALF" ] && { echo "$FAKE_HALF"; exit 1; } # some files are there, and then it failed
+exit 0
 `,
 };
 // What GitHub answers about the environment; `more` goes over it.
@@ -393,6 +407,45 @@ test('verify: each place on its own is named when it is behind or cannot be read
   const all = s.verify({}, '0.3.0');
   assert.strictEqual(all.code, 1);
   assert.match(all.out, /missing: GitHub, npm, skills\n/);
+});
+
+test('verify: installs as a stranger would, so a block by the security check is seen', () => {
+  const s = setup();
+  assert.strictEqual(s.approve(shown(s.run())).code, 0);
+  s.world('installs', '');
+  assert.strictEqual(s.verify({ DISABLE_TELEMETRY: '1', DO_NOT_TRACK: '1' }).code, 0, 'settings of this machine that turn the check off are not passed on');
+  assert.strictEqual(s.world('installs'), 'npx -y skills@latest add JavanC/purpose-tree\n', 'the newest CLI, and no flag that goes past the check');
+  const blocked = s.verify({ FAKE_AUDIT: 'purpose-tree' });
+  assert.strictEqual(blocked.code, 1);
+  assert.match(blocked.out, /missing: skills\n/);
+  assert.match(blocked.out, /BLOCKED.*purpose-tree/);
+  const unseen = s.verify({ FAKE_AUDIT_DOWN: '1' });
+  assert.match(unseen.out, /missing: security check\n/, 'installed without having been checked is not a pass');
+});
+
+test('verify: an install that stopped halfway, or left a skill out, is not a pass', () => {
+  const s = setup();
+  assert.strictEqual(s.approve(shown(s.run())).code, 0);
+  assert.strictEqual(s.verify().code, 0, 'control');
+  for (const last of ['no space left', '[SKILLS_AUDIT_BLOCKED] critical: purpose-tree']) {
+    const r = s.verify({ FAKE_HALF: last });
+    assert.strictEqual(r.code, 1, last);
+    assert.match(r.out, /missing: skills\n/);
+    assert.ok(r.out.includes(last), r.out);
+  }
+  fs.mkdirSync(s.at('repo/skills/b'));
+  fs.writeFileSync(s.at('repo/skills/b/SKILL.md'), skill('0.2.0'));
+  const r = s.verify();
+  assert.strictEqual(r.code, 1);
+  assert.match(r.out, /not installed: b\b[\s\S]*missing: skills\n/);
+});
+
+test('the release is installed from the commit, in a home and a folder of its own, before anybody is asked', () => {
+  const s = setup();
+  s.world('installs', '');
+  shown(s.run());
+  assert.match(s.world('installs'), /^npx -y skills@latest add \/\S+\n$/);
+  stops(setup(), /could not be installed[\s\S]*no skills found/, { FAKE_LOCAL_DOWN: '1' });
 });
 
 test('a version that is out already, or is not x.y.z: stops', () => {

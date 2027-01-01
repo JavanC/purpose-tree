@@ -2,7 +2,7 @@
 name: purpose-tree
 description: The purpose-tree method — how to read, write, and check a project's tree of purposes (why each part exists) separately from its implementations (what currently realizes them). Use when creating, reading, editing, or validating purpose-tree.yaml or architecture.yaml, or when deciding whether a change serves a project's purposes. Also use when the user asks what a color, button, number or state in the Herdr side panel means (e.g. "why is this project red?", "面板的紅色是什麼意思").
 metadata:
-  version: "1.1.0"
+  version: "1.2.0"
 ---
 
 A project's **purpose tree** records *why* each part of the project exists. Implementations
@@ -127,6 +127,7 @@ Two kinds of node, two kinds of authority:
 
 - **No false greens.** A `health_check` must fail when the data it judges does not exist, and must say how to prove it with `fails_when`:
   `review --run-checks` runs the check again with `fails_when` applied, and a check that still exits 0 is a `false_green`. No `fails_when` = no check.
+  A new or changed command runs only after the human read and agreed to it (purpose-review, Step 1).
   Unit tests go in `tests`, not `health_check`. A check only a human can run is `kind: manual` with `owner`, `last_run` and
   `reminded_by` (what gets it run). Nobody has run it yet: `last_run: never`, not a made-up date.
 - **No empty husks.** A `paused` or `planned` node must have a `paused_reason`.
@@ -193,10 +194,12 @@ project's tracker.
   shown as open, whatever `--tasks` still says.
 - A tasks file older than 60 minutes or a checks file older than 7 days is marked `stale`, a file that does
   not parse `broken`, on every count, task and result it feeds (`--tasks-max-age`, `--checks-max-age` change the limits).
-- Idle tasks with no due date are hidden and not counted; the last line says how many. `--all` shows them.
+- When some tasks have a due date, idle ones without are hidden and not counted; the last line says how many, and `--all` shows
+  them. Tasks bound in `purpose-tree.work.yaml` always show. Asked to print the tree, show the output as it is, in a code block.
 - Tasks with no purpose, or one not in the tree, are listed apart (`not in the tree:`), never counted under a node.
   Tasks bound to a drafted purpose (`draft:<slug>`, waiting for review) are bound: they are listed on their own
-  line (`bound to a draft purpose:`; `draft_bound` in `--json`), not as not in the tree.
+  line (`bound to a draft purpose:`; `draft_bound` in `--json`), not as not in the tree. Tasks marked `none`, which the
+  human said serve no purpose, are on another (`no purpose, on purpose:`; `no_purpose`): leave them as they are.
 - No tree: exit 2, prints nothing. Tree unparseable: exit 4.
 
 Asked what a color, button, number or state in the Herdr side panel means? Read

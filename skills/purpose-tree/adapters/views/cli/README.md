@@ -7,7 +7,7 @@ results, and a `stale` mark on any data that is old.
 
 ## Run it
 
-From the root of a repo that has a purpose tree:
+Tell your agent: "print the purpose tree". Or run it yourself, from the root of a repo that has a purpose tree:
 
 ```bash
 node <purpose-tree>/adapters/views/cli/view.cjs [--tasks FILE] [--checks FILE] [--node ID] [--depth N] [--all] [--json]
@@ -17,8 +17,8 @@ node <purpose-tree>/adapters/views/cli/view.cjs [--tasks FILE] [--checks FILE] [
   ([the task sources](../../../../purpose-work/adapters/trackers/)). Tasks bound in
   `purpose-tree.work.yaml` show even without it.
 - `--checks`: a saved `purpose-review/scripts/review.cjs --run-checks` output. The view never runs a check.
-- `--node`, `--depth`: show one branch, or fold the tree below a depth. `--all` also shows idle tasks
-  with no due date. `--json`: the joined tree, tasks and checks, for another view to draw.
+- `--node`, `--depth`: show one branch, or fold the tree below a depth. When some tasks have a due date, idle ones
+  without are left out and the last line counts them; `--all` shows them too. `--json`: the joined tree, tasks and checks, for another view to draw.
 
 The full list of options and marks is in the purpose-tree skill (`SKILL.md`, "View").
 

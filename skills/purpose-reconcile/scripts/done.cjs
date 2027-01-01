@@ -7,6 +7,7 @@
 // A commit belongs to a task only through its trailer `Purpose-Task: <task>` (exact value, any
 // number of trailers). Subject text and branch names are not evidence of a commit: a branch
 // named `<task>-…` that is not merged into HEAD is listed in `branches`, never in `commits`.
+// A task bound to `none` (no purpose, on purpose) has node null and no_purpose: true, and is never in unmatched.
 // Exit 0 = ok, 1 = bad work file, 2 = no tree here, 3 = not a git repository.
 
 const fs = require('fs');
@@ -16,6 +17,7 @@ const { execFileSync } = require('child_process');
 const lib = path.join(__dirname, '..', '..', 'purpose-tree', 'scripts');
 const { findTree } = require(path.join(lib, 'tree.cjs'));
 const { readWork, dropEntries, WORK_FILE } = require(path.join(lib, 'workfile.cjs'));
+const { NO_PURPOSE } = require(path.join(lib, 'contract.cjs'));
 
 const git = (args) => execFileSync('git', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: 256 * 1024 * 1024 });
 const tryGit = (args) => { try { return git(args); } catch { return ''; } };
@@ -60,13 +62,14 @@ function main() {
   const branches = work && work.done.length ? tryGit(['for-each-ref', '--no-merged=HEAD', '--format=%(refname)', 'refs/heads', 'refs/remotes']).split('\n').filter(Boolean).map((b) => b.replace(/^refs\/heads\//, '').replace(/^refs\/remotes\/[^/]+\//, '')) : [];
   const done = (work ? work.done : []).map((d) => {
     const task = String(d.task);
+    const noPurpose = d.node === NO_PURPOSE;
     return {
-      task, node: d.node === undefined ? null : String(d.node), on: d.on === undefined ? null : String(d.on),
+      task, node: d.node === undefined || noPurpose ? null : String(d.node), ...(noPurpose ? { no_purpose: true } : {}), on: d.on === undefined ? null : String(d.on),
       commits: by.get(task) || [],
       branches: branches.filter((n) => n === task || n.startsWith(`${task}-`)),
     };
   });
-  process.stdout.write(JSON.stringify({ done, unmatched: done.filter((d) => !d.commits.length).map((d) => d.task) }, null, 2) + '\n');
+  process.stdout.write(JSON.stringify({ done, unmatched: done.filter((d) => !d.commits.length && !d.no_purpose).map((d) => d.task) }, null, 2) + '\n');
 }
 
 if (require.main === module) main();

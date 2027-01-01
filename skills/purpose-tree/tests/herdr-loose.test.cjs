@@ -118,6 +118,25 @@ test('tasks to sort out: one list, each line says which kind; empty when there i
   assert.deepStrictEqual(reviewList(await doc('shop')), []);
 });
 
+test('tasks with no purpose on purpose: a list of their own, shut and with a quiet number, never among the ones to sort out', async () => {
+  const { reviewList, groupCards } = await mod('logic.js');
+  const { todayFromViews } = await mod('view-data.js');
+  const none = { no_purpose: [{ id: 'X-9', title: 'tidy the desk', state: 'active', node: 'none' }] };
+  const d = await doc('shop', {}, none);
+  assert.deepStrictEqual(reviewList(d), []);
+  assert.deepStrictEqual(todayFromViews({ shop: JSON.stringify({ sources: {}, nodes: [{ id: 'root', parent: null }], ...none }) }).items.map((i) => [i.id, i.working]), [['X-9', true]]);
+  assert.deepStrictEqual(ids(groupCards([card('D1', { ticket: 'X-9' })], { shop: d }).orphans.get('shop')), ['D1'], 'a card on one is not lost');
+  const p = await panel({ shop: d }, []);
+  const t = new Proxy({}, { get: (_, k) => (k === 'blocked' ? '#ff0000' : '#101010') });
+  const draw = () => p.noPurposeFooter(d, t).flatMap(flat);
+  const words = () => draw().filter((x) => typeof x === 'string');
+  assert.ok(words().includes('No purpose, on purpose') && words().includes('1') && !words().includes('tidy the desk'), 'shut at first');
+  assert.ok(!draw().some((e) => (e?.args?.text_color ?? []).includes('#ff0000')), 'nothing to do, so not red');
+  p.noPurposeOpen = true;
+  assert.ok(draw().length > 8, 'opens');
+  assert.deepStrictEqual(p.noPurposeFooter(await doc('shop'), t), [], 'not drawn when there is none');
+});
+
 test('view json: a task may say it is done (struck through, not counted) and whether anyone is working on it now', async () => {
   const { todayFromViews } = await mod('view-data.js');
   const { dot, scopeDoc } = await mod('logic.js');

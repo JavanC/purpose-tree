@@ -5,7 +5,10 @@
 //     (its mod no longer loaded) is ignored. `seen` is the last request seq it has handled.
 //     Card   { uid, id?, rev?, title, ticket?, project?, text?, buttons: [{ label, desc?, star? }], reply?, note?,
 //              details?: string[], links?: [{ label, path, machine? }], state?: "sent" | "waiting", error?,
-//              fallback?: string[], unplaced?: "hide" }
+//              fallback?: string[], unplaced?: "hide", agent?, node?, nodeProject? }
+//            `node` names a purpose: a card with no task in a tree hangs under it, in the tree of `nodeProject`, or else
+//            of `project` or a `fallback` name (or the only tree that has it, when the card names no project).
+//            `agent` is the terminal address of the agent waiting on this card: it gets a "Talk" button.
 //            `fallback` names projects to try, in order, when neither ticket nor project places the card. A card
 //            that still fits nowhere is listed at the bottom, unless `unplaced` is "hide".
 //            `rev` changes whenever what the card says changes. A link is read as given (readTextFile with
@@ -19,6 +22,7 @@
 //     acting on. Until `seen` reaches the press, the panel hides that card; no answer within ACK_MS
 //     shows an error and brings the card back (a slow plugin may still finish the first press then).
 // Pure functions only (no herdr import), so node --test covers them.
+import { address } from "./talk.js";
 
 export const CARDS_KEY = "purpose-tree.cards", REQUESTS_KEY = "purpose-tree.requests";
 export const STALE_MS = 60000, REQUEST_KEEP_MS = 10 * 60000, ACK_MS = 5000;
@@ -49,6 +53,8 @@ export function normalizeCard(plugin, c) {
     details: list(c.details).filter((d) => str(d)), links: list(c.links).map(link).filter(Boolean),
     state: c.state === "waiting" ? "waiting" : "", error: str(c.error), rev: str(c.rev),
     fallback: list(c.fallback).filter((f) => str(f)), unplaced: c.unplaced === "hide" ? "hide" : "",
+    ...(str(c.node) ? { node: c.node, nodeProject: str(c.nodeProject) } : {}),
+    ...(address(c.agent) ? { agent: c.agent } : {}),
   };
 }
 

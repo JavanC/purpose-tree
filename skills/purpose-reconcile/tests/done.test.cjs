@@ -60,6 +60,16 @@ test('an unmerged branch named <task>-… is listed as a branch, never as a comm
   assert.deepStrictEqual(r.run().json.done.find((x) => x.task === 'T-12'), undefined);
 });
 
+test('a task that serves no purpose on purpose names no node, and nobody is asked for its commit', () => {
+  const r = repo('done:\n  - task: T-1\n    node: none\n    on: 2026-12-18\n  - task: T-2\n    node: login\n    on: 2026-12-18\n');
+  r.commit('base', 'a.js');
+  const { json } = r.run();
+  const t = json.done.find((d) => d.task === 'T-1');
+  assert.deepStrictEqual([t.node, t.no_purpose], [null, true]);
+  assert.deepStrictEqual(json.unmatched, ['T-2']);
+  assert.deepStrictEqual(r.run('--clear', 'T-1').json.cleared, ['T-1']);
+});
+
 test('no work file: empty result, exit 0; no tree: exit 2', () => {
   const r = repo();
   r.commit('x', 'a.js');

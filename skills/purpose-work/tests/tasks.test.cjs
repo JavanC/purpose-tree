@@ -182,6 +182,7 @@ test('end to end: intake → bind → done → review clears awaiting_check → 
   r.git('add', '-A'); r.git('commit', '-qm', 'Retry login\n\nPurpose-Task: T-12');
   assert.strictEqual(r.run('done', '--task', 'T-12', '--on', '2026-12-18').code, 0);
 
+  require('../../purpose-review/tests/agreed.cjs')(r.dir);
   const rev = r.exec(REVIEW, ['--run-checks']);
   assert.strictEqual(rev.code, 0, rev.err);
   const out = JSON.parse(rev.out);

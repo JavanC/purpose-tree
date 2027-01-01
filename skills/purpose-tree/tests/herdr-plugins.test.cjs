@@ -219,14 +219,18 @@ test('cards hang on tasks by their ticket field first, then by task ids in their
   ]) assert.strictEqual(L.cardTitle({ id: '', title }, 'CB-12', 'Ship it now'), want, title);
 });
 
-test('the panel sends nothing itself: no hc, no terminals; it runs ls, open, and in one place the program /pt-plant recorded', () => {
+test('the panel sends nothing itself: no hc, no terminals; it runs ls, open, and in one place a program named by a file in the home folder', () => {
   const src = fs.readFileSync(path.join(PANEL, 'main.js'), 'utf8');
   const herdrImport = /import \{([^}]*)\} from "herdr"/.exec(src)[1].split(',').map((s) => s.trim());
-  for (const name of ['hc', 'terminals', 'agents']) assert.ok(!herdrImport.includes(name), `main.js does not import ${name}`);
+  for (const name of ['hc', 'terminals']) assert.ok(!herdrImport.includes(name), `main.js does not import ${name}`);
+  // the whole module is imported only for what an older Herdr may lack
+  assert.deepStrictEqual([...new Set([...src.matchAll(/\bherdr(?:\.(\w+)|\[(\w+)\])/g)].map((m) => m[1] ?? `[${m[2]}]`))].sort(), ['[n]', 'agents', 'focused', 'nextCommand']);
+  // agents() is only read: which addresses are on screen
+  assert.deepStrictEqual([...new Set([...src.matchAll(/\bagents\(\)[^;\n]*/g)].map((m) => m[0]))], ['agents().map((a) => a.address) : [])']);
   assert.deepStrictEqual([...new Set([...src.matchAll(/\bexec\("([^"]+)"/g)].map((m) => m[1]))].sort(), ['ls', 'open']);
   assert.strictEqual([...src.matchAll(/\bexec\(/g)].length, [...src.matchAll(/\bexec\("(ls|open)"/g)].length + 1, 'every other exec names its program');
   const given = [...src.matchAll(/\brunProgram\((?!\{)(.*)/g)].map((m) => m[1]);
-  assert.ok(given.length >= 3 && given.every((x) => /^(answerRun|tellRun|refreshRun)\(rec, /.test(x)), 'and that one gets only what these three make from the record');
+  assert.ok(given.length >= 5 && given.every((x) => /^(answerRun|tellRun|refreshRun|talkRun|backRun)\(rec[,)]/.test(x)), 'and that one gets only what these make from a record');
   for (const f of ['parse.js', 'sources.js', 'filter.js']) {
     assert.ok(!fs.existsSync(path.join(PANEL, f)), `${f} is not in the public panel`);
     assert.ok(!FILES.includes(f), `install.cjs does not copy ${f}`);

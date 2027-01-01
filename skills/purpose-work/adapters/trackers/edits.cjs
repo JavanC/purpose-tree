@@ -2,6 +2,12 @@
 // edits.cjs — a purpose was renamed in the tree or left it: what that means for its label (or option) in the tracker.
 // Which of the two it was cannot be seen from the tree, so the human says it: opts.rename = [[old id, new id]],
 // opts.remove = [old id]. Without either, the labels are only reported (leftover). Reads only.
+const path = require('path');
+const { NO_PURPOSE } = require(path.join(__dirname, 'common.cjs'));
+
+// The ids of the labels for the config: those of a purpose, and the one for tasks with none, when somebody made it.
+// The setup does not make that one: a person who never needs it should not be offered a way around the tree.
+const idsOf = (items, nodes) => Object.fromEntries(items.filter((i) => i.node === NO_PURPOSE || nodes.includes(i.node)).map((i) => [i.id, i.node]));
 
 // items: the labels that are there now, [{id, name, node}]. known: {id: node} from the config: the labels this tree is
 // known to use. Only these are renamed or removed: by its name alone, a label can be another tree's.
@@ -44,7 +50,7 @@ async function planEdits({ opts = {}, nodes, items, known = {}, tasksOf, newName
   }
   const leftover = [];
   for (const i of items) {
-    if (!listed(i) || nodes.includes(i.node) || edit.some((e) => e.id === i.id)) continue;
+    if (!listed(i) || i.node === NO_PURPOSE || nodes.includes(i.node) || edit.some((e) => e.id === i.id)) continue;
     let tasks = null;
     try { tasks = (await tasksOf(i)).map((t) => t.name); } catch { /* not read: said so */ }
     leftover.push({ name: i.name, node: i.node, tasks });
@@ -68,4 +74,4 @@ const describeEdit = (e) => (e.op === 'remove' ? `remove "${e.name}" (no task ha
 // The order to do a plan in. Removals last: Asana wants one option switched on at all times.
 const inOrder = (p) => [...p.edit.filter((e) => e.op === 'rename'), ...p.create, ...p.edit.filter((e) => e.op === 'remove')];
 
-module.exports = { planEdits, inOrder, mapAfter, mapWithout, describeEdit };
+module.exports = { idsOf, planEdits, inOrder, mapAfter, mapWithout, describeEdit };

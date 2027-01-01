@@ -4,6 +4,7 @@
 // 不知道專案在哪（沒有 /pt-plant 的安裝紀錄）就只顯示指令（answerHint）。to_take[] → 已答、還沒有 agent 接手的（takingFromView）。
 
 import { W } from "./words.js";
+import { address } from "./talk.js";
 
 export const VIEW_SRC = "view"; // 卡片來源：view json 的 decisions[]（面板自己回答：跑 decide.cjs）
 
@@ -79,7 +80,8 @@ export function docFromView(text, slug = "") {
   return {
     doc: {
       project: slug, source: VIEW_SRC, updated: str(r.j.generated_at), nodes, root: roots[0].id, notes: notesOf(r.j),
-      review: { unlabeled: ub(false), unknown_node: ub(true), new_purpose: drafts, mismatch },
+      // no_purpose：人說了刻意不掛目的。不在 REVIEW_KINDS，所以不算要整理；放在 review 底下，票號縮寫與卡片歸屬才認得到它
+      review: { unlabeled: ub(false), unknown_node: ub(true), new_purpose: drafts, mismatch, no_purpose: list(r.j.no_purpose).map((t) => ticket(t, str(t.node))) },
     },
   };
 }
@@ -90,13 +92,23 @@ export function todayFromViews(texts) {
   for (const [slug, text] of Object.entries(texts ?? {})) {
     const r = read(text);
     if (r.err) continue;
-    const tasks = [...r.j.nodes.flatMap((n) => (Array.isArray(n?.tasks) ? n.tasks : [])), ...list(r.j.unbound), ...list(r.j.draft_bound)];
+    const tasks = [...r.j.nodes.flatMap((n) => (Array.isArray(n?.tasks) ? n.tasks : [])), ...list(r.j.unbound), ...list(r.j.draft_bound), ...list(r.j.no_purpose)];
     for (const t of tasks.filter((x) => x && x.id != null)) {
       items.push({ id: String(t.id), title: str(t.title), source: "", project: slug, due: str(t.due).slice(0, 10), done: str(t.state) === "done",
-        flags: [], working: isWorking(t) }); // 等人處理的紅字由 ticket().needsDecision 決定；flags 會原樣畫在票名前，不放
+        flags: [], working: isWorking(t), agent: address(t.agent) }); // 等人處理的紅字由 ticket().needsDecision 決定；flags 會原樣畫在票名前，不放
     }
   }
   return { items, date: "" };
+}
+
+// Where "Back" goes: the first view json that names it
+export function backFromViews(texts) {
+  for (const text of Object.values(texts ?? {})) {
+    const r = read(text);
+    const back = r.err ? "" : address(r.j.back);
+    if (back) return back;
+  }
+  return "";
 }
 
 // decisions[] → 面板的卡片形狀（同 plugins.js 的卡片，plugin＝VIEW_SRC，由面板自己回答）。
@@ -112,7 +124,7 @@ export function cardsFromView(text, slug) {
     const c = {
       key: `${VIEW_SRC}:${uid}`, plugin: VIEW_SRC, uid, id: String(d.id), rev: str(d.rev), title: str(d.question), ticket: str(d.task), project: slug, text: "",
       buttons: opts.map((o) => ({ label: String(o.label), desc: str(o.cost), star: false })),
-      reply: true, note: "", links: [], state: "", error: "",
+      reply: true, note: "", links: [], state: "", error: "", agent: address(d.agent),
     };
     const path = pathOf(str(d.node));
     const status = [str(d.asked) ? W.asked(d.asked) : "", path ? W.purposePath(path) : ""].filter(Boolean).join("  ");

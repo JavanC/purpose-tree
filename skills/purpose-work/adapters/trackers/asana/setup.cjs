@@ -6,7 +6,7 @@
 // plan() listed. The key comes from the environment only.
 const path = require('path');
 const { labelNode, token, getJson, MAX_PAGES } = require(path.join(__dirname, '..', 'common.cjs'));
-const { planEdits, inOrder, mapAfter, mapWithout, describeEdit } = require(path.join(__dirname, '..', 'edits.cjs'));
+const { idsOf, planEdits, inOrder, mapAfter, mapWithout, describeEdit } = require(path.join(__dirname, '..', 'edits.cjs'));
 
 const API = 'https://app.asana.com/api/1.0';
 const KEY_ENV = 'ASANA_TOKEN';
@@ -49,7 +49,6 @@ function optionsOf(f) {
   if (!Array.isArray(f.enum_options)) throw new Error(`Asana: the answer does not list the options of the field "${f.name}"`);
   return f.enum_options.map((o) => ({ id: o.gid, name: o.name, node: labelNode(o.name), on: o.enabled !== false }));
 }
-const idsOf = (items, nodes) => Object.fromEntries(items.filter((i) => nodes.includes(i.node)).map((i) => [i.id, i.node]));
 
 // What is left to do by hand, in Asana's words.
 function byHand(field, create, edit = []) {

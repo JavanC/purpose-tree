@@ -108,4 +108,4 @@ function confirmNodes(text, ids, by, on) {
   return { text, done };
 }
 
-module.exports = { locate, setField, confirmNodes, validate };
+module.exports = { locate, keyRange, setField, confirmNodes, validate };

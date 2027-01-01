@@ -36,14 +36,15 @@ A project's color is the one its space has in the Spaces sidebar. One with no sp
 - **With a selection**, white marks run along the lines from the root to it, 80ms a step. Click an empty place to clear it.
 - **Click an answer**: it is recorded in the project's repo, the agents there are told, and the card goes away. When that fails the card stays, with the reason in `blocked`. Other… opens a text field; Enter does the same with your words. For a project `/pt-plant` did not connect, a line at the bottom shows the command that records the answer, and nothing is changed.
 - **Answered, not taken yet**: one line per card at the bottom, 11px `muted`, four at most, until an agent takes the answer. A click tells the agents again.
+- **Talk and Back**: a task or a card whose data names an agent that is open has a Talk button: 11px on `hover`, before the task's date, or left of Details. A click goes to that agent. While another agent than the one the data names as `back` is in front, the bar has a Back button after the tabs, in the same style as Talk. With no `talk.json` both only focus the agent.
 - **Drag a project's row** (more than 4px) to reorder the tab: it turns half transparent and a 2px `accent` line shows where it goes.
 - **Switches**, one setting for both tabs and all projects, kept per Herdr space with the purposes folded there: Fold or Open the tasks of every purpose; one button goes Today, Near, All, and starts at Near: Near shows what is overdue, due within two working days, active, waiting or finished today, Today the same with due dates only up to today, All every task; Lean leaves out purposes with no tasks.
 - The panel redraws when a data file changes. A file that breaks keeps its last good tree, with a line that says so.
-- Keys: none of its own. The command palette has **Purpose tree**, which brings the panel to the front.
+- Keys: none bound. `purpose-tree.back` is Back, for a line in `keys.json`. The command palette has **Purpose tree**, which brings the panel to the front.
 
 ## Built from
 
-- One mod, `mods/purpose-tree/`: `main.js` (the view), `logic.js` (rows, colors, what a click selects), `view-data.js` (reads the data), `today.js` (dates, tabs), `plugins.js` (cards from other mods), `words.js` (English and Traditional Chinese), `ring.svg`, `link.svg`.
+- One mod, `mods/purpose-tree/`: `main.js` (the view), `logic.js` (rows, colors, what a click selects), `view-data.js` (reads the data), `today.js` (dates, tabs), `plugins.js` (cards from other mods), `talk.js` (Talk and Back), `words.js` (English and Traditional Chinese), `ring.svg`, `link.svg`.
 - `mod.json` places it nowhere. Put this block in a layout, in the stack `panel-body`:
 
   ```json
@@ -52,9 +53,9 @@ A project's color is the one its space has in the Spaces sidebar. One with no sp
 
   The skill's `install.cjs` does that, and `/pt-plant` runs it for you.
 - Props: `lang` (`en`, or `zh-TW`) and `dir` (another data folder). The others in the code are for taking pictures.
-- From `herdr`: `View`, `theme`, `props`, `home`, `appHome`, `readTextFile`, `watchFolder`, `exec`, `spaces`, `shared` and `setShared` (the sidebar's `space.colors`; the cards of other mods), `run` (wakes the mod whose card was pressed). `localStorage` keeps what is open, the order and the colors.
-- **Programs it runs**: `ls`, to list its data folder, and `open`, with a task's `https` link when you click it. When you answer a card or click an answered one: `node` with two scripts of the skill, `decide.cjs` (records the answer in the repo, then runs the program you set in `~/.config/purpose-tree/notify.json`) and `refresh.cjs` (writes the data file again). The paths come from the file `/pt-plant` wrote in your home folder, never from the data. Nothing else; no shell, and it uses no network itself.
-- **Files it reads outside its own folder**: `~/.config/herdr-app/purpose-tree/*.json`, one per project, written by the skill's `view.cjs --json --all`, and `projects.json` there (tabs, colors, names; optional). `~/.config/purpose-tree/panel/<project>.json`, when you answer: where the repo and the skill are. When another mod gives a card with links to files, it reads the file you click. It writes no file.
+- From `herdr`: `View`, `theme`, `props`, `home`, `appHome`, `readTextFile`, `watchFolder`, `exec`, `spaces`, `shared` and `setShared` (the sidebar's `space.colors`; the cards of other mods), `run` (wakes the mod whose card was pressed; focuses an agent), `agents` (which addresses are open), `focused` (which one is in front), `nextCommand` (the key command); an older Herdr without any of the last three draws no Talk or Back, and the rest works as before. `localStorage` keeps what is open, the order and the colors.
+- **Programs it runs**: `ls`, to list its data folder, and `open`, with a task's `https` link when you click it. When you answer a card or click an answered one: `node` with two scripts of the skill, `decide.cjs` (records the answer in the repo, then runs the program you set in `~/.config/purpose-tree/notify.json`) and `refresh.cjs` (writes the data file again). The paths come from the file `/pt-plant` wrote in your home folder, never from the data. For Talk and Back, the program you name in `~/.config/purpose-tree/talk.json`, if you made that file; it gets the agent's address and the task's title. Nothing else; no shell, and it uses no network itself.
+- **Files it reads outside its own folder**: `~/.config/herdr-app/purpose-tree/*.json`, one per project, written by the skill's `view.cjs --json --all`, and `projects.json` there (tabs, colors, names; optional). `~/.config/purpose-tree/panel/<project>.json`, when you answer: where the repo and the skill are. `~/.config/purpose-tree/talk.json`, on Talk or Back. When another mod gives a card with links to files, it reads the file you click. It writes no file.
 - Art: its two icons, and Herdr's own `mods/workspace-chrome/spinner.svg` for the ring of a task.
 
 ## Watch out

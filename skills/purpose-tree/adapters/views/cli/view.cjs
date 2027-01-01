@@ -7,7 +7,8 @@
 //             with state active|waiting|idle|done.
 //   --checks  saved output of `purpose-review/scripts/review.cjs --run-checks` (view never runs a check).
 // Tasks bound in purpose-tree.work.yaml show without --tasks; an open decision card there, or in another working
-// folder of the repo, marks its task waiting. Idle tasks with no due date are hidden unless --all.
+// folder of the repo, marks its task waiting. When some tasks have a due date, idle ones without are hidden unless
+// --all; those bound in purpose-tree.work.yaml always show.
 // Exit 0 = shown, 1 = bad input, 2 = no tree (prints nothing), 4 = tree unparseable.
 const fs = require('fs');
 const path = require('path');
@@ -18,7 +19,7 @@ const { locate } = require(path.join(lib, 'locate.cjs'));
 const { readWork } = require(path.join(lib, 'workfile.cjs'));
 const decisions = require(path.join(lib, 'decisions.cjs'));
 const { manualCheck } = require(path.join(lib, 'manual.cjs'));
-const { SCHEMA_VERSION, checkVersion, fromSnapshot } = require(path.join(lib, 'contract.cjs'));
+const { SCHEMA_VERSION, NO_PURPOSE, checkVersion, fromSnapshot } = require(path.join(lib, 'contract.cjs'));
 
 const CHECK_RESULTS = ['ok', 'failing', 'false_green', 'no_check', 'negative_error'];
 const DEFAULT_TASKS_MAX_AGE_MIN = 60;
@@ -125,7 +126,9 @@ function buildView({ root, treeFile, tasksFile = null, checksFile = null, now = 
 
   // A task purpose-work recorded as done is done, even while a lagging task source still lists it open.
   const open = [...tasks.values()].filter((t) => t.state !== 'done' && !finished.has(t.id));
-  const seen = (t) => all || t.state !== 'idle' || t.due !== null;
+  // No date says "not now" only where some tasks have one. The work file has none to give: its tasks always show.
+  const scheduled = open.some((t) => t.due !== null);
+  const seen = (t) => all || !scheduled || t.state !== 'idle' || t.due !== null || boundTo.has(t.id);
   const shown = open.filter(seen);
   const staleWork = tasksSource.state === 'stale' || tasksSource.state === 'broken';
   const strip = ({ node, ...t }) => (staleWork ? { ...t, stale: true } : t);
@@ -156,14 +159,16 @@ function buildView({ root, treeFile, tasksFile = null, checksFile = null, now = 
   // but not under any node yet, so it is listed apart from the unbound work.
   const isDraft = (t) => Boolean(t.node) && t.node.startsWith('draft:');
   const inTree = (t) => t.node && !isDraft(t) && byId.has(t.node);
+  const onPurpose = (t) => t.node === NO_PURPOSE && !inTree(t); // the human said so: nothing to sort out
   const apart = (keep) => (onlyNode ? [] : shown.filter(keep).map((t) => ({ ...strip(t), node: t.node })));
   const under = (list) => (onlyNode ? list.filter((d) => out.some((n) => n.id === d.node)) : list);
   return {
     schema_version: SCHEMA_VERSION,
     sources: { tasks: tasksSource, checks: checks.source, ...(cards.warnings.length ? { decisions: { warnings: cards.warnings } } : {}) },
     nodes: out,
-    unbound: apart((t) => !inTree(t) && !isDraft(t)),
+    unbound: apart((t) => !inTree(t) && !isDraft(t) && !onPurpose(t)),
     draft_bound: apart(isDraft),
+    no_purpose: apart(onPurpose),
     hidden: open.length - shown.length,
     decisions: under(cards.open),
     to_take: under(cards.toTake),
@@ -206,6 +211,7 @@ function render(v) {
   }
   if (v.draft_bound.length) lines.push(`bound to a draft purpose: ${v.draft_bound.map((t) => `${t.id} (${t.node})`).join(', ')}`);
   if (v.unbound.length) lines.push(`not in the tree: ${v.unbound.map((t) => `${t.id} (${t.node || 'no purpose'})`).join(', ')}`);
+  if (v.no_purpose.length) lines.push(`no purpose, on purpose: ${v.no_purpose.map((t) => t.id).join(', ')}`);
   if (v.to_take.length) lines.push(`answered, no agent has taken it yet: ${v.to_take.map((d) => `${d.id} (${d.answer})`).join(', ')}`);
   if (v.hidden) lines.push(`${v.hidden} unscheduled hidden (--all)`);
   return lines.join('\n') + '\n';

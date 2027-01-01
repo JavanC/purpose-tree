@@ -16,7 +16,7 @@ const { execFileSync } = require('child_process');
 
 const HERE = __dirname;
 const FROM = path.join(HERE, 'mods', 'purpose-tree'); // the folder shape herdr.dev/mods lists: RECIPE.md, preview.png, mods/<name>/
-const FILES = ['main.js', 'logic.js', 'view-data.js', 'words.js', 'today.js', 'plugins.js', 'mod.json', 'package.json', 'ring.svg', 'link.svg'];
+const FILES = ['main.js', 'logic.js', 'view-data.js', 'words.js', 'today.js', 'plugins.js', 'talk.js', 'mod.json', 'package.json', 'ring.svg', 'link.svg'];
 const MARK = '.purpose-tree-install';
 const MOD = 'purpose-tree';
 const STACK = 'panel-body';
@@ -81,10 +81,21 @@ function shownLayout(app, env = appEnv(app)) {
   try { return JSON.parse(execFileSync('herdr-app', ['status'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], env, timeout: 20000 })).layout; } catch (e) { throw new Refused(`cannot ask Herdr (${String(e.message).split('\n')[0]}); is it running?`); }
 }
 
+// The file of a layout. Only a plain name, and only a file that is in the layouts folder: the install writes to it.
+function layoutFile(app, name) {
+  if (typeof name !== 'string' || !/^[^\p{C}/\\.-][^\p{C}/\\]*$/u.test(name)) throw new Refused(`${JSON.stringify(name)} is not a layout name: write it as in Herdr's layout picker, with no / or \\ and no . or - in front`);
+  const dir = path.join(app, 'layouts'), file = path.join(dir, `${name}.json`);
+  if (!fs.lstatSync(file, { throwIfNoEntry: false })?.isSymbolicLink()) return file;
+  let to = null;
+  try { to = fs.realpathSync(file); } catch { /* a link to nothing */ }
+  if (!to || path.dirname(to) !== fs.realpathSync(dir)) throw new Refused(`the layout ${name} is a link to a file outside ${dir}; put the file itself there first`);
+  return file;
+}
+
 // Which layout file gets the panel, and what it holds afterwards. Reads only, and throws Refused when it cannot be done.
 // Herdr's own layouts are read-only: target is then a copy of `current` (clone: still to be made).
 function planLayout(app, current, lang) {
-  const file = (name) => path.join(app, 'layouts', `${name}.json`);
+  const file = (name) => layoutFile(app, name);
   if (!fs.existsSync(file(current))) throw new Refused(`no layout ${current} in ${app}/layouts`);
   const installedFile = path.join(app, 'installed.json');
   const installed = fs.existsSync(installedFile) ? readJson(installedFile) : {};
@@ -106,7 +117,7 @@ function main() {
     const shown = shownLayout(app);
     const lang = o.lang || o.demo;
     // Every check before the first write: the layout to edit, the copy it would replace, the data it would overwrite
-    const { current, target, shipped, clone: cloned, file } = planLayout(app, o.layout || shown, lang);
+    const { current, target, shipped, clone: cloned, file } = planLayout(app, o.layout ?? shown, lang);
     const data = path.join(app, MOD);
     const demo = o.demo ? fs.readdirSync(path.join(HERE, 'demo', o.demo)).filter((f) => f.endsWith('.json')) : [];
     for (const f of demo) {

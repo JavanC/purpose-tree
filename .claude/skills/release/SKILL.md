@@ -60,7 +60,10 @@ If `main` is a protected branch, the person who releases must be allowed to push
 
 ## 3. After
 
-- `scripts/release-verify.sh` checks again at any time.
+- `scripts/release-verify.sh` checks again at any time. Run it once more the next day: it installs as a stranger's agent
+  would, with the security check of skills.sh on, and skills.sh scans a new version on its own time. `SKILLS_AUDIT_BLOCKED`
+  means that nobody's agent can install it: read the findings at https://skills.sh/JavanC/purpose-tree and fix what they
+  name. Never tell users to go past the check (`--bypass-audit`, or `-y` after `add`).
 - npm missing: open the workflow run it prints. Usually the trusted publisher is not set, or expired (below). Fix
   that and `gh run rerun <run id> --repo JavanC/purpose-tree`; do not make a new version for it.
   Last resort, by the human (it asks for their 2FA): `git checkout v<x.y.z>` and `npm publish`.

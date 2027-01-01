@@ -40,7 +40,7 @@ writes the file; `view.cjs --tasks tasks.json` reads it.
 | `updated` | yes | ISO time the snapshot was taken. A view marks the snapshot stale when it is old (60 minutes by default). |
 | `source` | no | The tracker's name. |
 | `tasks[].id` | yes | Unique within the snapshot. |
-| `tasks[].node` | no | The node id the task serves. Missing or `null`: the task serves no purpose, and a view lists it apart. |
+| `tasks[].node` | no | The node id the task serves. Missing or `null`: the task names no purpose, and a view lists it apart, to be sorted out. `none`: a person said that it serves none (below). |
 | `tasks[].state` | yes | `active`, `waiting` (on a decision or someone else), `idle` or `done`. Any other word is read as `idle`, with a warning that names the task (the text view leaves out idle tasks with no due date, but not the warning). |
 | `tasks[].title`, `due` (`YYYY-MM-DD`), `url` (http or https) | no | Shown as given. The herdr panel opens `https` links only. |
 
@@ -72,6 +72,12 @@ A task names its purpose with the tracker's own field, never with text in its de
 | linear | a label in the `label_group` group named `<node id>` or `<node id>·<anything>` (Linear wants label names unique per team; the suffix tells two trees apart; the setup takes one that is not the project's name, or in `aliases`, for another project's) | `{"tracker": "linear", "linear": {"project": "<project name>", "label_group": "Purpose", "waiting_label": "needs-decision"}}` |
 | asana | a single-select custom field whose option names are node ids | `{"tracker": "asana", "asana": {"project": "<project gid>", "field": "Purpose", "field_gid": "<field gid>", "options": {"<option gid>": "<node id>"}, "started_sections": ["Doing"], "waiting_tag": "needs-decision"}}` |
 | github | a label named `<node id>` or `<node id>·<anything>`; GitHub has no label groups, so a label is a purpose when its id is in the tree | `{"tracker": "github", "github": {"project": "<owner>/<repo>", "waiting_label": "needs-decision", "started_labels": ["in progress"]}}` |
+
+**`none`: no purpose, on purpose.** In place of a node id, in every row above (`none·shop` on Linear and GitHub too). It is for
+a task a person said serves no purpose of the tree: the gate lets it in, and a view puts it on a line of its own instead of among the tasks to sort
+out. An agent does not choose it by itself. The setup does not make the label or option; once somebody made it, the
+next run of `/pt-plant` puts its id in the config, for calls that name labels by id. In the local work file it is
+`tasks.cjs bind --intake none --task <task>`. A tree that has a node with the id `none` keeps it: the node wins.
 
 Linear, Asana and GitHub snapshots hold open tasks only; done work is recorded by purpose-work (`tasks.cjs done`).
 Linear's optional `milestones` (names or ids) limits the tree to issues in those milestones.
@@ -126,6 +132,9 @@ enough, and no error message carries it.
 | `false_green` | The check passes even when the data is missing, so its pass says nothing. |
 | `no_check` | Nobody has shown that the check can fail. Use this, not `ok`, for a check you have only seen pass. |
 | `negative_error` | The try with missing data could not be run. |
+
+`review.cjs` also writes `needs_approval`: the command is new or changed and nobody agreed to run it yet, so there is no
+result. A view shows it as `not_run`.
 
 Other fields are allowed, and a view does not show them.
 
@@ -226,6 +235,8 @@ that draws more than text (herdr) draws a project from this file alone, one per 
       "tasks": [{ "id": "HB-14", "title": "…", "state": "waiting", "due": "2026-12-18", "url": "https://…" }] }
   ],
   "unbound": [{ "id": "HB-50", "title": "…", "state": "idle", "due": null, "url": null, "node": null }],
+  "draft_bound": [],
+  "no_purpose": [],
   "hidden": 0,
   "decisions": [
     { "id": "D-1", "rev": "5f0c2a91", "node": "prices_right", "task": "HB-14", "asked": "2026-12-18", "question": "…",
@@ -243,9 +254,10 @@ that draws more than text (herdr) draws a project from this file alone, one per 
 | `sources.tasks.unknown_states` | Only when there are any: `[{id, state}]`, the tasks whose state is not known here, with the word their tracker used. |
 | `sources.tasks.schema_version`, `sources.checks.schema_version` | Only when that file is of a later version than `view.cjs` reads. |
 | `nodes` | Pre-order (a parent before its children). `health` is a check result (`ok`, `failing`, `false_green`, `no_check`, `negative_error`, `not_run`, `unknown`, `manual_ok`, `manual_overdue`, `manual_never_run`), `paused` or `planned`, or `null` when the node has no check. `no_reminder: true` is there only when a manual check has no `reminded_by`. `own` counts the node's open tasks, `total` its subtree's. |
-| `nodes[].tasks` | Open tasks, as in the snapshot, without `node`. Idle tasks with no due date are left out unless `--all`. |
+| `nodes[].tasks` | Open tasks, as in the snapshot, without `node`. When some open task has a due date, idle ones without one are left out unless `--all`, and `hidden` says how many; a task bound in `purpose-tree.work.yaml` is never left out. |
 | `unbound` | Open tasks whose node is missing or not in the tree. |
 | `draft_bound` | Open tasks bound to a draft purpose (`node` is `draft:<slug>`), waiting for the review to accept it. |
+| `no_purpose` | Open tasks marked `none`: a person said they serve no purpose. Nothing to sort out. |
 | `sources.decisions.warnings` | Only when there are any: one line per file whose cards could not be read and are left out. |
 | `to_take` | Answered cards that no agent has taken yet: as in `decisions`, with `answer` and `choice`. |
 | `decisions` | Unanswered cards in `purpose-tree.work.yaml`, in all working folders of the repo, those with an `id`. `rev` goes with the answer (`decide.cjs answer --rev`). `task` is `null` for a card on a purpose. Any unanswered card on a task, with or without an id, makes that task `waiting`. With `--node`, only cards on the nodes shown. |
@@ -258,6 +270,17 @@ view reads these; `view.cjs` does not write them:
 | a task's `state: "done"` | Finished today: listed struck through, not counted. |
 | a task's `working` | `true` or `false`: someone is on it right now. Without it, `active` tasks count as worked on. |
 | `mismatch` | Tasks whose label (`node`) and text (`line`) name different purposes; the label wins. |
+| a task's or a decision's `agent` | The Herdr terminal address (`t7`, `machine/t7`) of the agent on it. While that agent is open, the panel draws a Talk button. |
+| `back` | The address of the agent to return to. While another agent is in front, the panel draws a Back button. |
+
+Talk and Back only focus the agent. To do more (tell it you are coming, open it again, find the one to return to at
+that moment), name a program in `~/.config/purpose-tree/talk.json`, never in a data file:
+`{"command": "/usr/bin/python3", "args": ["/path/to/talk.py"]}`, with an absolute `command`. The panel runs it with no
+shell, as `<command> <args…> <address> [--task <id>] --topic <one line>` and `<command> <args…> --back`, and it does the
+focusing itself. `--task` is there when the address came from that task's data: the data can be minutes old and an
+address can be given to a later terminal, so the program may check it. A non-zero exit shows its last words in the
+panel. A plugin card takes the same `agent` field. Write an `agent` only while that agent is still the one at the
+address, and drop it when it ends: the panel cannot tell a reused address from the old one.
 
 ## Adding an adapter
 

@@ -146,7 +146,7 @@ export function toggleNode(doc, state, id) {
 //   guides[k]（k＝1..depth-1）＝第 k 層的祖先後面還有兄弟，該欄要畫直線。根是第 0 層，沒有 elbow。
 //   hasChildren＝有子目的（可點）；expanded＝至少列出一個子節點（含票；圓點下方接線）；
 //   more＝底下還有沒列出的子目的（收起，或被 hideEmpty 藏起的沒票子節點）；畫面不再用它畫箭頭（回饋 10），測試與狀態判斷仍用。
-export function visibleRows(doc, collapsed = new Set(), hideEmpty = new Set(), openId = null, { tkOpen = new Set(), order = (l) => l } = {}) {
+export function visibleRows(doc, collapsed = new Set(), hideEmpty = new Set(), openId = null, { tkOpen = new Set(), order = (l) => l, keep = new Set() } = {}) {
   const out = [];
   const seen = new Set();
   const walk = (id, depth, last, guides) => {
@@ -155,7 +155,7 @@ export function visibleRows(doc, collapsed = new Set(), hideEmpty = new Set(), o
     seen.add(id);
     const kids = n.children.filter((c) => doc.nodes.has(c) && !seen.has(c));
     const hasChildren = kids.length > 0, isCollapsed = hasChildren && collapsed.has(id);
-    const shown = isCollapsed ? [] : hideEmpty.has(id) ? kids.filter((c) => total(doc.nodes.get(c)) > 0) : kids;
+    const shown = isCollapsed ? [] : hideEmpty.has(id) ? kids.filter((c) => total(doc.nodes.get(c)) > 0 || keep.has(c)) : kids;
     const listed = id === openId || (tkOpen.has(id) && !isCollapsed) ? order(n.tickets) : [];
     const tks = listed;
     out.push({ kind: "node", node: n, depth, last, guides, hasChildren, collapsed: isCollapsed, expanded: shown.length + tks.length > 0, more: shown.length < kids.length });
@@ -330,7 +330,7 @@ const nk = (s) => String(s ?? "").toLowerCase().replace(/[^a-z0-9\u4e00-\u9fff]/
 export const cardText = (c) => [c.title, c.text, c.ticket].filter(Boolean).join(" ");
 export const ticketIds = (doc) => new Set([...doc.nodes.values()].flatMap((n) => n.tickets.map((t) => t.id)));
 
-// docs：{ slug: doc }。回 { byTicket: Map("slug|ABC-1" → cards), orphans: Map(slug → cards), stray: cards }。
+// docs：{ slug: doc }。回 { byTicket: Map("slug|ABC-1" → cards), byNode: Map("slug|purpose" → cards), orphans: Map(slug → cards), stray: cards }。
 // 長數字票號（LONG_ID）：卡片可能只寫那串數字、<任意大寫前綴>-<整串數字>，或顯示號（shortIds）。
 // 都換成樹上的完整 id 再比對；對不到樹上票的數字不掛。
 // 數字前後不能緊貼英數（含全形數字）。short＝面板的 shortIds 對照表（涵蓋所有專案與審查清單）；沒給就用 allIds 算。
@@ -368,6 +368,7 @@ export function parseNames(text) {
 // The rest are stray, except a card that asks not to be shown then (unplaced: "hide").
 // A card whose task is finished (the tree says so, or `doneToday(id)`) goes to orphans too: a finished task is not
 // drawn red, so nobody would find the card there.
+// A card that names a purpose (`node`) and has no open task in a tree goes to byNode ("slug|node" → cards).
 // names＝parseNames(config).
 const reviewIds = (doc) => new Set(Object.values(doc.review ?? {}).flat().map((t) => t.id));
 export function groupCards(cards, docs, short, names = new Map(), doneToday = () => false) {
@@ -375,9 +376,20 @@ export function groupCards(cards, docs, short, names = new Map(), doneToday = ()
   const done = Object.fromEntries(slugs.map((s) => [s, new Set([...docs[s].nodes.values()].flatMap((n) => n.tickets.filter((t) => t.done).map((t) => t.id)))]));
   const rids = Object.fromEntries(slugs.map((s) => [s, reviewIds(docs[s])]));
   const allIds = new Set(slugs.flatMap((s) => [...ids[s], ...rids[s]]));
-  const byTicket = new Map(), orphans = new Map(), stray = [];
+  const byTicket = new Map(), byNode = new Map(), orphans = new Map(), stray = [];
   const push = (m, k, c) => m.set(k, [...(m.get(k) ?? []), c]);
   const slugOf = (v) => { const k = nk(v); return k ? slugs.find((s) => nk(s) === k) ?? slugs.find((s) => s === names.get(k)) : undefined; };
+  // The tree a card's purpose is in: the one it names for it, else its project's or a fallback's. With no project at all,
+  // the only tree that has that purpose; two trees sharing the name is not guessed.
+  const purposeSlug = (c) => {
+    if (!c.node) return undefined;
+    const has = (s) => Boolean(s && docs[s].nodes.has(c.node));
+    if (c.nodeProject) return [slugOf(c.nodeProject)].find(has);
+    const named = [c.project, ...(c.fallback ?? [])].map(slugOf).filter(Boolean);
+    if (named.length) return named.find(has);
+    const all = slugs.filter(has);
+    return all.length === 1 ? all[0] : undefined;
+  };
   for (const c of cards) {
     const slug = slugOf(c.project);
     const pool = slug ? [slug] : slugs;
@@ -388,18 +400,17 @@ export function groupCards(cards, docs, short, names = new Map(), doneToday = ()
       const s = pool.find((p) => ids[p].has(id));
       if (s) { hit = [s, id]; break; }
     }
-    if (hit) {
-      const [s, id] = hit;
-      if (done[s].has(id) || doneToday(id)) push(orphans, s, c);
-      else push(byTicket, `${s}|${id}`, c);
-      continue;
-    }
+    const finished = hit && (done[hit[0]].has(hit[1]) || doneToday(hit[1]));
+    if (hit && !finished) { push(byTicket, `${hit[0]}|${hit[1]}`, c); continue; }
+    const under = purposeSlug(c);
+    if (under) { push(byNode, `${under}|${c.node}`, c); continue; }
+    if (hit) { push(orphans, hit[0], c); continue; }
     const orphanOf = found.map((id) => pool.find((p) => rids[p].has(id))).find(Boolean)
       ?? slug ?? (c.fallback ?? []).map(slugOf).find(Boolean);
     if (orphanOf) push(orphans, orphanOf, c);
     else if (c.unplaced !== "hide") stray.push(c);
   }
-  return { byTicket, orphans, stray };
+  return { byTicket, byNode, orphans, stray };
 }
 
 // The cards with no task in a tree, as one list for a tab: [{ label, cards }], its projects in the order shown,
@@ -413,11 +424,11 @@ export function looseCards(group, projects) {
   return out;
 }
 
-// 有待決策的節點＋它所有祖先（收起時也看得到）：ticketKeys＝這個專案有卡片的票號集合
-export function flaggedNodes(doc, ticketKeys) {
+// 有待決策的節點＋它所有祖先（收起時也看得到）：ticketKeys＝這個專案有卡片的票號集合，nodeKeys＝直接掛著卡片的目的
+export function flaggedNodes(doc, ticketKeys, nodeKeys = new Set()) {
   const out = new Set();
   for (const n of doc.nodes.values()) {
-    if (!n.tickets.some((t) => ticketKeys.has(t.id))) continue;
+    if (!nodeKeys.has(n.id) && !n.tickets.some((t) => ticketKeys.has(t.id))) continue;
     for (let cur = n, hop = 0; cur && !out.has(cur.id) && hop < 100; cur = doc.nodes.get(cur.parent), hop++) out.add(cur.id);
   }
   return out;
@@ -646,14 +657,14 @@ export function dropLine(list, drag, p) {
 
 // Red always leads to a card: a project is red when it has one (in its tree or in the loose list),
 // a tab when one of its projects is, or when a stray card is listed under it.
-export const projectFlagged = (group, p) => group.orphans.has(p) || [...group.byTicket.keys()].some((k) => k.startsWith(`${p}|`));
+export const projectFlagged = (group, p) => group.orphans.has(p) || [group.byTicket, group.byNode].some((m) => [...(m?.keys() ?? [])].some((k) => k.startsWith(`${p}|`)));
 export const tabFlagged = (group, projects) => group.stray.length > 0 || projects.some((p) => projectFlagged(group, p));
 // The first card of a tab from the top, as drawn: { project, node, ticket } in a tree, else { card: key } in the loose
 // list, else null. projects＝the tab's, in the order shown; docOf(p)＝the doc drawn; order＝the panel's task order.
 export function firstTabCard(group, projects, docOf, order = (l) => l) {
   for (const p of projects) {
     const doc = docOf(p);
-    const hit = doc && firstDecideTicket(doc, (tk) => group.byTicket.has(`${p}|${tk.id}`), order);
+    const hit = doc && treeStops(group, p, doc, order)[0];
     if (hit) return { project: p, ...hit };
   }
   const loose = looseCards(group, projects)[0]?.cards[0];
@@ -663,17 +674,24 @@ export function firstTabCard(group, projects, docOf, order = (l) => l) {
 // Every place that reddens project p, in the order clicks on its name walk them: the tasks with a card as drawn from
 // the top ({ node, ticket }), then its cards in the loose list ({ card: key }). doc is null when its file is unreadable.
 export function projectCards(group, p, doc, order = (l) => l) {
+  return [...treeStops(group, p, doc, order), ...(group.orphans.get(p) ?? []).map((c) => ({ card: c.key }))];
+}
+// The rows of project p's tree with a card, from the top: a task ({ node, ticket }) or a purpose ({ node, ticket: undefined }).
+function treeStops(group, p, doc, order) {
   const rows = doc ? visibleRows(doc, new Set(), new Set(), null, { tkOpen: new Set(doc.nodes.keys()), order }) : [];
   const tree = new Map();
   for (const r of rows) {
-    if (r.kind !== "ticket" || tree.has(r.ticket.id) || !group.byTicket.has(`${p}|${r.ticket.id}`)) continue;
-    tree.set(r.ticket.id, { node: r.node.id, ticket: r.ticket.id });
+    if (r.kind === "node") {
+      if (group.byNode?.has(`${p}|${r.node.id}`)) tree.set(`node|${r.node.id}`, { node: r.node.id, ticket: undefined });
+    } else if (!tree.has(r.ticket.id) && group.byTicket.has(`${p}|${r.ticket.id}`)) {
+      tree.set(r.ticket.id, { node: r.node.id, ticket: r.ticket.id });
+    }
   }
-  return [...tree.values(), ...(group.orphans.get(p) ?? []).map((c) => ({ card: c.key }))];
+  return [...tree.values()];
 }
 // The stop after the current selection; null after the last one (deselect); the first when the selection is elsewhere.
 export function nextStop(stops, sel, looseSel) {
-  const i = stops.findIndex((s) => (s.card ? s.card === looseSel : s.ticket === sel?.ticket));
+  const i = stops.findIndex((s) => (s.card ? s.card === looseSel : s.ticket ? s.ticket === sel?.ticket : !sel?.ticket && sel?.node === s.node));
   return i < 0 ? stops[0] ?? null : stops[i + 1] ?? null;
 }
 
@@ -691,18 +709,20 @@ export function firstDecideTicket(doc, isDecide, order = (l) => l) {
 // 自動挑票：先挑第一張紅字票（待你決定的優先），沒有才挑第一張轉圈票
 export const firstPickTicket = (doc, isDecide, isBusy, order = (l) => l) =>
   firstDecideTicket(doc, isDecide, order) ?? firstDecideTicket(doc, isBusy, order);
-// 點目的節點自動選票：同 firstPickTicket，但只看 rootId 子樹（含自己）的票；沒有回 null，呼叫端維持選目的
-export function pickInNode(doc, rootId, isDecide, isBusy, order = (l) => l) {
+// 點目的節點自動選票：同 firstPickTicket，但只看 rootId 子樹（含自己）的票；沒有回 null，呼叫端維持選目的。
+// hasCard(nodeId)：子目的自己掛著卡也算一張紅字（{ node, ticket: undefined }）
+export function pickInNode(doc, rootId, isDecide, isBusy, order = (l) => l, hasCard = () => false) {
   const inside = (id) => {
     for (let cur = doc.nodes.get(id), hop = 0; cur && hop < 100; cur = doc.nodes.get(cur.parent), hop++) if (cur.id === rootId) return true;
     return false;
   };
   const all = new Set(doc.nodes.keys());
-  const first = (pred) => {
-    const r = visibleRows(doc, new Set(), new Set(), null, { tkOpen: all, order }).find((x) => x.kind === "ticket" && inside(x.node.id) && pred(x.ticket));
-    return r ? { node: r.node.id, ticket: r.ticket.id } : null;
+  const first = (pred, card = () => false) => {
+    const r = visibleRows(doc, new Set(), new Set(), null, { tkOpen: all, order })
+      .find((x) => inside(x.node.id) && (x.kind === "ticket" ? pred(x.ticket) : x.kind === "node" && card(x.node.id)));
+    return r ? { node: r.node.id, ticket: r.ticket?.id } : null;
   };
-  return first(isDecide) ?? first(isBusy);
+  return first(isDecide, hasCard) ?? first(isBusy);
 }
 // 點目的後的選取：pick（pickInNode 的結果）已經是目前選中的就取消；否則選 pick，沒有 pick 照舊選目的／取消
 export function clickPurpose(sel, id, pick) {

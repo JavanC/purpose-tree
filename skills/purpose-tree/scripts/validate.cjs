@@ -8,6 +8,7 @@
 const fs = require('fs');
 const path = require('path');
 const { isDate, isNever, reminderOf } = require('./manual.cjs');
+const { NO_PURPOSE } = require('./contract.cjs');
 
 // ── Minimal YAML subset parser ────────────────────────────────────────────
 // Supports: block mappings, block sequences (of scalars or mappings), quoted and
@@ -206,7 +207,7 @@ const SOURCE_KEYS = new Set(['kind', 'ref', 'note']);
 const DATE = { test: isDate };
 const text = (x) => (typeof x === 'string' || typeof x === 'number' ? String(x).trim() : '');
 // reviewed: one entry per suggestion item shown about the node, with the human's answer.
-const REVIEWED_KINDS = new Set(['better_means', 'ticket', 'repeated_work', 'grow_children', 'split', 'merge', 'stale', 'delete']);
+const REVIEWED_KINDS = new Set(['better_means', 'ticket', 'repeated_work', 'grow_children', 'split', 'merge', 'stale', 'delete', 'churn']);
 const REVIEWED_ANSWERS = new Set(['declined', 'kept', 'accepted']);
 const REVIEWED_KEYS = new Set(['kind', 'said', 'answer', 'on', 'evidence']);
 const STATUSES = new Set(['active', 'paused', 'planned']);
@@ -239,6 +240,7 @@ function validate(doc) {
     if (n.id) {
       if (ids.has(n.id)) errors.push(`${where}: duplicate id "${n.id}" (also at ${ids.get(n.id)})`);
       else ids.set(n.id, where);
+      if (n.id === NO_PURPOSE) warnings.push(`${where}: the id "${NO_PURPOSE}" also marks tasks that serve no purpose, on purpose; here they will count for this node. Another id is better`);
     }
     const st = n.status === undefined ? 'active' : n.status;
     if (!STATUSES.has(st)) errors.push(`${where}: status must be active|paused|planned (got "${st}")`);
@@ -373,4 +375,4 @@ function main() {
 }
 
 if (require.main === module) main();
-module.exports = { parseYaml, validate, REVIEWED_KINDS, REVIEWED_ANSWERS };
+module.exports = { parseYaml, validate, stripComment,REVIEWED_KINDS, REVIEWED_ANSWERS };
